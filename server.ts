@@ -128,15 +128,38 @@ AsegurarColumna('TransaccionesComerciales', 'IdSitio', "TEXT NOT NULL DEFAULT 'S
 AsegurarColumna('RegistrosAlimentacion', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
 AsegurarColumna('ConsumosAlimentacion', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
 
-// Actualizar usuario administrador existente con NombreUsuario 'admin' y Activo 1
+// Asegurar cuentas iniciales: admin y qkthr como cuentas independientes
 try {
   BaseDatos.exec(`
     UPDATE Usuarios 
-    SET NombreUsuario = 'admin', Activo = 1 
-    WHERE IdUsuario = 'USR-ADMIN' AND (NombreUsuario IS NULL OR NombreUsuario = '');
+    SET NombreUsuario = 'admin', 
+        CorreoElectronico = 'admin@agrobovino.local',
+        NombreCompleto = 'Administrador Principal',
+        Activo = 1 
+    WHERE IdUsuario = 'USR-ADMIN';
   `);
+
+  // Asegurar que exista la cuenta qkthr como cuenta independiente
+  const ConsultaQkthr = BaseDatos.prepare("SELECT IdUsuario FROM Usuarios WHERE LOWER(NombreUsuario) = 'qkthr' OR LOWER(CorreoElectronico) = 'qkthr@agrobovino.local'");
+  if (!ConsultaQkthr.get()) {
+    const InsertarQkthr = BaseDatos.prepare(`
+      INSERT INTO Usuarios (IdUsuario, NombreUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, FechaCreacion)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    InsertarQkthr.run(
+      'USR-QKTHR',
+      'qkthr',
+      'qkthr@agrobovino.local',
+      '',
+      'Usuario qkthr',
+      'Ganadero',
+      'SITIO-01',
+      1,
+      new Date().toISOString()
+    );
+  }
 } catch (ErrorAdminUpdate) {
-  console.warn('Aviso de actualizacion de admin inicial:', ErrorAdminUpdate);
+  console.warn('Aviso de actualizacion de cuentas iniciales:', ErrorAdminUpdate);
 }
 
 // Indices para optimizacion de consultas
@@ -162,7 +185,7 @@ if (ConteoSitios === 0) {
   InsertarSitio.run('SITIO-02', 'Hacienda San Jose - Engorde', 'Zona Altiplano Norte, Km 18', 180.0, '2023-03-15');
 }
 
-// Sembrado Inicial de Usuarios: Administrador por defecto sin clave si no hay usuarios
+// Sembrado Inicial: el Ganadero controla la asignacion de administradores
 const ConsultaUsuarios = BaseDatos.prepare('SELECT COUNT(*) as Conteo FROM Usuarios');
 const ConteoUsuarios = (ConsultaUsuarios.get() as { Conteo: number }).Conteo;
 
@@ -171,14 +194,26 @@ if (ConteoUsuarios === 0) {
     INSERT INTO Usuarios (IdUsuario, NombreUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, FechaCreacion)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  // Administrador predeterminado sin contrasena para primer acceso
+  // Administrador principal
   InsertarUsuario.run(
     'USR-ADMIN',
     'admin',
     'admin@agrobovino.local',
     '',
     'Administrador Principal',
-    'Administrador',
+    'Ganadero',
+    'SITIO-01',
+    1,
+    new Date().toISOString()
+  );
+  // Cuenta independiente qkthr
+  InsertarUsuario.run(
+    'USR-QKTHR',
+    'qkthr',
+    'qkthr@agrobovino.local',
+    '',
+    'Usuario qkthr',
+    'Ganadero',
     'SITIO-01',
     1,
     new Date().toISOString()
@@ -527,6 +562,22 @@ async function IniciarServidor() {
       return Respuesta.status(404).json({ Mensaje: 'Usuario no encontrado' });
     }
     return Respuesta.json({ Mensaje: `Usuario ${NuevoActivo === 1 ? 'aprobado y activado' : 'desactivado'}` });
+  });
+
+  // El Ganadero asigna o revoca el rol de Administrador.
+  AplicacionServidor.put('/api/v1/autenticacion/rol', (Peticion: Request, Respuesta: Response) => {
+    const { IdUsuario, RolUsuario } = Peticion.body;
+    if (!IdUsuario || !['Administrador', 'Operador'].includes(RolUsuario)) {
+      return Respuesta.status(400).json({ Mensaje: 'Usuario o rol no valido' });
+    }
+    const Actualizar = BaseDatos.prepare(`
+      UPDATE Usuarios SET RolUsuario = ? WHERE IdUsuario = ? AND IdUsuario <> 'USR-ADMIN'
+    `);
+    const Resultado = Actualizar.run(RolUsuario, IdUsuario);
+    if (Resultado.changes === 0) {
+      return Respuesta.status(404).json({ Mensaje: 'Usuario no encontrado o protegido' });
+    }
+    return Respuesta.json({ Mensaje: `Rol actualizado a ${RolUsuario}` });
   });
 
   AplicacionServidor.put('/api/v1/usuarios/:IdUsuario/aprobar', (Peticion: Request, Respuesta: Response) => {

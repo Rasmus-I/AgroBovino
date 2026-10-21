@@ -21,7 +21,14 @@ import { Truck, Wheat } from 'lucide-react';
 
 export default function App() {
   // 1. Estado de Sesion del Usuario
-  const [UsuarioActual, EstablecerUsuarioActual] = useState(null);
+  const [UsuarioActual, EstablecerUsuarioActual] = useState(() => {
+    const Sesion = ClienteApiRest.ObtenerUsuarioSesion();
+    if (Sesion && Sesion.IdUsuario === 'USR-ADMIN' && Sesion.NombreUsuario === 'qkthr') {
+      Sesion.NombreUsuario = 'admin';
+      ClienteApiRest.GuardarUsuarioSesion(Sesion);
+    }
+    return Sesion;
+  });
 
   // 2. Estado de Sitios u Organizaciones Ganaderas (Con soporte para vista consolidada TODOS)
   const [Sitios, EstablecerSitios] = useState([]);
@@ -44,7 +51,7 @@ export default function App() {
 
   // Actualizar conteo de solicitudes pendientes para administradores
   const ActualizarConteoPendientes = useCallback(async () => {
-    if (UsuarioActual?.RolUsuario === 'Administrador') {
+    if (['Administrador', 'Ganadero'].includes(UsuarioActual?.RolUsuario)) {
       try {
         const Usuarios = await ClienteApiRest.ListarUsuarios();
         const Pendientes = Usuarios.filter(U => Number(U.Activo) === 0).length;

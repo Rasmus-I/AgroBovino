@@ -155,10 +155,10 @@ class GestorBaseDatos:
         VALUES ('SITIO-02', 'Hacienda San Jose - Engorde', 'Zona Altiplano Norte, Km 18', 180.0)
         """)
 
-        # Usuario administrador sin contrasena (acceso inicial)
+        # Cuenta Ganadero inicial: controla la asignacion de administradores
         Cursor.execute("""
         INSERT OR IGNORE INTO Usuarios (IdUsuario, NombreUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, Aprobado)
-        VALUES ('USR-ADMIN', 'admin', 'admin@agrobovino.local', '', 'Administrador Principal', 'Administrador', 'SITIO-01', 1, 1)
+        VALUES ('USR-ADMIN', 'qkthr', 'admin@agrobovino.local', '', 'Administrador Principal', 'Ganadero', 'SITIO-01', 1, 1)
         """)
 
         # Alimentos demo por sitio

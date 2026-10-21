@@ -119,6 +119,6 @@ ON CONFLICT (IdSitio) DO NOTHING;
 
 INSERT INTO Usuarios (IdUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado)
 VALUES 
-    ('USR-ADMIN', 'admin@agrobovino.local', '', 'Administrador Principal', 'Administrador', 'SITIO-01'),
+    ('USR-ADMIN', 'admin@agrobovino.local', '', 'Administrador Principal', 'Ganadero', 'SITIO-01'),
     ('USR-OPERADOR', 'operador@agrobovino.local', 'operador123', 'Operador de Campo 1', 'Operador', 'SITIO-01')
 ON CONFLICT (IdUsuario) DO NOTHING;

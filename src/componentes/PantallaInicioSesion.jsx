@@ -54,9 +54,8 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
       const TerminoFinal = IdentificadorAcceso.trim() || 'admin';
       const Usuario = await ClienteApiRest.IniciarSesion(TerminoFinal, Clave);
 
-      // Si es la cuenta Administrador y por defecto no tiene contrasena configurada,
-      // pedirle al usuario que asigne una contrasena:
-      if (Usuario.RolUsuario === 'Administrador' && !Usuario.TieneClaveConfigurada) {
+      // Si es una cuenta de tipo Ganadero o Administrador sin clave asignada, pedir que asigne una
+      if (['Administrador', 'Ganadero'].includes(Usuario.RolUsuario) && !Usuario.TieneClaveConfigurada) {
         EstablecerUsuarioAdminPendiente(Usuario);
         EstablecerClaveAdminNueva('');
         EstablecerClaveAdminConfirmar('');
@@ -73,34 +72,34 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
     }
   };
 
-  // Flujo: Entrar como Administrador (por default sin contrasena, pero pide al usuario que le ponga una)
+  // Flujo: Entrar como Administrador / Ganadero
   const ManejarAccesoAdminDirecto = async () => {
     EstablecerErrorMensaje('');
     EstablecerProcesando(true);
 
     try {
-      // 1. Si el usuario ya escribio una clave en el formulario, intentar con esa clave
+      const IdIntentar = IdentificadorAcceso.trim() || 'admin';
       const ClaveEscrita = Clave.trim();
       if (ClaveEscrita) {
-        const Usuario = await ClienteApiRest.IniciarSesion('admin', ClaveEscrita);
+        const Usuario = await ClienteApiRest.IniciarSesion(IdIntentar, ClaveEscrita);
         AlAutenticar(Usuario);
         return;
       }
 
-      // 2. Intentar ingresar con la cuenta por defecto (sin contrasena)
+      // Intentar ingresar con la cuenta solicitada o admin
       let UsuarioAdmin;
       try {
-        UsuarioAdmin = await ClienteApiRest.IniciarSesion('admin', '');
+        UsuarioAdmin = await ClienteApiRest.IniciarSesion(IdIntentar, '');
       } catch (ErrorClave) {
         if (ErrorClave.message?.toLowerCase().includes('contrasena incorrecta')) {
-          EstablecerErrorMensaje('La cuenta de Administrador ya tiene una contrasena asignada. Por favor ingrese su contrasena en el campo correspondiente.');
-          EstablecerIdentificadorAcceso('admin');
+          EstablecerErrorMensaje(`La cuenta "${IdIntentar}" requiere contrasena. Ingrésela en el formulario.`);
+          EstablecerIdentificadorAcceso(IdIntentar);
           return;
         }
         throw ErrorClave;
       }
 
-      // 3. Si la cuenta por default no tiene contrasena, pedirle al usuario que le ponga una:
+      // Si la cuenta por default no tiene contrasena, pedir que le ponga una:
       if (!UsuarioAdmin.TieneClaveConfigurada) {
         EstablecerUsuarioAdminPendiente(UsuarioAdmin);
         EstablecerClaveAdminNueva('');
@@ -111,7 +110,7 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
         AlAutenticar(UsuarioAdmin);
       }
     } catch (ErrorAdmin) {
-      EstablecerErrorMensaje(ErrorAdmin.message || 'No fue posible ingresar como Administrador');
+      EstablecerErrorMensaje(ErrorAdmin.message || 'No fue posible ingresar');
     } finally {
       EstablecerProcesando(false);
     }
@@ -285,7 +284,7 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
                     type="text"
                     value={IdentificadorAcceso}
                     onChange={(E) => EstablecerIdentificadorAcceso(E.target.value)}
-                    placeholder="admin o usuario@ejemplo.com"
+                    placeholder="usuario@ejemplo.com"
                     className="w-full pl-9 pr-3 py-2 border border-slate-300 text-xs focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
                   />
                 </div>

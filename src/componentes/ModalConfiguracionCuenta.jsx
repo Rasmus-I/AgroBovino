@@ -30,10 +30,12 @@ export function ModalConfiguracionCuenta({
   const [ListaUsuarios, EstablecerListaUsuarios] = useState([]);
   const [CargandoUsuarios, EstablecerCargandoUsuarios] = useState(false);
 
+  const EsGanadero = UsuarioActual?.RolUsuario === 'Ganadero';
   const EsAdministrador = UsuarioActual?.RolUsuario === 'Administrador';
+  const PuedeGestionarUsuarios = EsGanadero || EsAdministrador;
 
   const CargarUsuariosSistema = async () => {
-    if (!EsAdministrador) return;
+    if (!PuedeGestionarUsuarios) return;
     try {
       EstablecerCargandoUsuarios(true);
       const Usuarios = await ClienteApiRest.ListarUsuarios();
@@ -50,10 +52,10 @@ export function ModalConfiguracionCuenta({
   };
 
   useEffect(() => {
-    if (EsAdministrador) {
+    if (PuedeGestionarUsuarios) {
       CargarUsuariosSistema();
     }
-  }, [EsAdministrador]);
+  }, [PuedeGestionarUsuarios]);
 
   const ManejarGuardarPerfil = async (Evento) => {
     Evento.preventDefault();
@@ -126,6 +128,19 @@ export function ModalConfiguracionCuenta({
     }
   };
 
+  const ManejarCambiarRol = async (Usuario) => {
+    const RolNuevo = Usuario.RolUsuario === 'Administrador' ? 'Operador' : 'Administrador';
+    EstablecerErrorMensaje('');
+    EstablecerMensajeExito('');
+    try {
+      await ClienteApiRest.ActualizarRolUsuario(Usuario.IdUsuario, RolNuevo);
+      EstablecerMensajeExito(`${Usuario.NombreCompleto} ahora tiene el rol ${RolNuevo}`);
+      await CargarUsuariosSistema();
+    } catch (ErrorRol) {
+      EstablecerErrorMensaje(ErrorRol.message || 'No fue posible cambiar el rol');
+    }
+  };
+
   const UsuariosPendientes = ListaUsuarios.filter((U) => Number(U.Activo) === 0);
   const UsuariosActivos = ListaUsuarios.filter((U) => Number(U.Activo) === 1);
 
@@ -141,8 +156,8 @@ export function ModalConfiguracionCuenta({
                 Control de Usuarios y Seguridad
               </h2>
               <p className="text-[10px] text-slate-400">
-                {EsAdministrador
-                  ? 'Aprobacion de operadores y credenciales de acceso'
+                {PuedeGestionarUsuarios
+                  ? (EsGanadero ? 'Control de administradores y acceso de usuarios' : 'Aprobacion de operadores y credenciales de acceso')
                   : 'Configuracion de cuenta y seguridad de acceso'}
               </p>
             </div>
@@ -157,7 +172,7 @@ export function ModalConfiguracionCuenta({
         </div>
 
         {/* Pestanas de Seleccion (solo si es Administrador) */}
-        {EsAdministrador && (
+        {PuedeGestionarUsuarios && (
           <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-100 text-xs font-semibold shrink-0">
             <button
               type="button"
@@ -189,7 +204,7 @@ export function ModalConfiguracionCuenta({
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Aprobacion de Operadores</span>
+              <span>{EsGanadero ? 'Usuarios y Administradores' : 'Aprobacion de Operadores'}</span>
               {UsuariosPendientes.length > 0 && (
                 <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 rounded-full text-[10px] font-extrabold">
                   {UsuariosPendientes.length}
@@ -255,7 +270,7 @@ export function ModalConfiguracionCuenta({
                       type="text"
                       value={NombreUsuario}
                       onChange={(E) => EstablecerNombreUsuario(E.target.value)}
-                      placeholder="admin o nombre_usuario"
+                      placeholder="nombre_usuario"
                       className="w-full pl-9 pr-3 py-2 border border-slate-300 text-xs focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
                     />
                   </div>
@@ -368,10 +383,12 @@ export function ModalConfiguracionCuenta({
               <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                 <div>
                   <h3 className="text-xs font-bold text-slate-800">
-                    Solicitudes de Operadores y Control de Acceso
+                    {EsGanadero ? 'Usuarios y Administradores' : 'Solicitudes de Operadores y Control de Acceso'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Los operadores auto-registrados requieren autorizacion explicita para acceder.
+                    {EsGanadero
+                      ? 'Asigne o revoque el rol de Administrador y revise las solicitudes de acceso.'
+                      : 'Los operadores auto-registrados requieren autorizacion explicita para acceder.'}
                   </p>
                 </div>
                 <button
@@ -467,9 +484,11 @@ export function ModalConfiguracionCuenta({
                           </span>
                           <span
                             className={`px-1.5 py-0.2 text-[9px] font-bold rounded ${
-                              Usuario.RolUsuario === 'Administrador'
-                                ? 'bg-purple-100 text-purple-900'
-                                : 'bg-emerald-100 text-emerald-800'
+                              Usuario.RolUsuario === 'Ganadero'
+                                ? 'bg-amber-100 text-amber-900'
+                                : Usuario.RolUsuario === 'Administrador'
+                                  ? 'bg-purple-100 text-purple-900'
+                                  : 'bg-emerald-100 text-emerald-800'
                             }`}
                           >
                             {Usuario.RolUsuario}
@@ -483,6 +502,15 @@ export function ModalConfiguracionCuenta({
 
                       {Usuario.IdUsuario !== 'USR-ADMIN' && Usuario.IdUsuario !== UsuarioActual?.IdUsuario && (
                         <div className="flex items-center gap-1">
+                          {EsGanadero && (
+                            <button
+                              type="button"
+                              onClick={() => ManejarCambiarRol(Usuario)}
+                              className="px-2 py-1 text-[11px] text-purple-800 hover:bg-purple-50 border border-purple-200 rounded cursor-pointer"
+                            >
+                              {Usuario.RolUsuario === 'Administrador' ? 'Quitar admin' : 'Hacer administrador'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => ManejarDesactivarOperador(Usuario.IdUsuario)}

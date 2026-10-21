@@ -36,10 +36,20 @@ function ObtenerDatosRespaldoLocal() {
     Usuarios: [
       {
         IdUsuario: 'USR-ADMIN',
+        NombreUsuario: 'admin',
         CorreoElectronico: 'admin@agrobovino.local',
         ClaveAcceso: '',
         NombreCompleto: 'Administrador Principal',
-        RolUsuario: 'Administrador',
+        RolUsuario: 'Ganadero',
+        IdSitioPredeterminado: 'SITIO-01',
+      },
+      {
+        IdUsuario: 'USR-QKTHR',
+        NombreUsuario: 'qkthr',
+        CorreoElectronico: 'qkthr@agrobovino.local',
+        ClaveAcceso: '',
+        NombreCompleto: 'Usuario qkthr',
+        RolUsuario: 'Ganadero',
         IdSitioPredeterminado: 'SITIO-01',
       },
     ],
@@ -283,7 +293,7 @@ export const ClienteApiRest = {
       );
 
       if (UsuarioEncontrado) {
-        if (UsuarioEncontrado.Aprobado === 0 && UsuarioEncontrado.RolUsuario !== 'Administrador') {
+        if (UsuarioEncontrado.Aprobado === 0 && !['Administrador', 'Ganadero'].includes(UsuarioEncontrado.RolUsuario)) {
           throw new Error('Su cuenta esta pendiente de aprobacion por el administrador.');
         }
         if (UsuarioEncontrado.ClaveAcceso !== '' && UsuarioEncontrado.ClaveAcceso !== ClaveAcceso) {
@@ -393,6 +403,28 @@ export const ClienteApiRest = {
       return { Mensaje: `Usuario ${Aprobado ? 'aprobado' : 'rechazado'} localmente` };
     }
     throw new Error('Usuario no encontrado');
+  },
+
+  async ActualizarRolUsuario(IdUsuario, RolUsuario) {
+    try {
+      const Respuesta = await fetch('/api/v1/autenticacion/rol', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ IdUsuario, RolUsuario }),
+      });
+      if (Respuesta.ok) return await Respuesta.json();
+      const ErrorData = await Respuesta.json().catch(() => ({}));
+      throw new Error(ErrorData.Mensaje || 'No fue posible actualizar el rol');
+    } catch (ErrorRed) {
+      const Local = ObtenerDatosRespaldoLocal();
+      const Usuario = Local.Usuarios?.find(U => U.IdUsuario === IdUsuario);
+      if (Usuario) {
+        Usuario.RolUsuario = RolUsuario;
+        GuardarDatosRespaldoLocal(Local);
+        return { Mensaje: `Rol actualizado a ${RolUsuario} localmente` };
+      }
+      throw new Error(ErrorRed.message || 'Usuario no encontrado');
+    }
   },
 
   async EliminarUsuario(IdUsuario) {

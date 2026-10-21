@@ -151,7 +151,7 @@ export function FormularioBovino({
           {/* Seccion 1: Identificador y Finca */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded space-y-2">
             <span className="font-bold text-slate-800 text-[11px] uppercase tracking-wider block">
-              1. Identificacion Fisica, Finca y Ubicacion
+              Identificación Física, Finca y Ubicación
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {SitiosDisponibles.length > 0 && (
@@ -215,7 +215,7 @@ export function FormularioBovino({
           {/* Seccion 2: Datos Biologicos */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded space-y-2">
             <span className="font-bold text-slate-800 text-[11px] uppercase tracking-wider block">
-              2. Datos Biologicos y Temperamento
+              Datos Biológicos y Temperamento
             </span>
             <div className="grid grid-cols-3 gap-3">
               <div>
@@ -290,7 +290,7 @@ export function FormularioBovino({
           {/* Seccion 4: Salud y Reproduccion */}
           <div className="p-3 bg-slate-50 border border-slate-200 rounded space-y-2">
             <span className="font-bold text-slate-800 text-[11px] uppercase tracking-wider block">
-              4. Estado de Salud y Reproduccion
+              Estado de Salud y Reproducción
             </span>
             <div className="grid grid-cols-3 gap-3">
               <div>

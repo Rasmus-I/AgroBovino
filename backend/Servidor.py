@@ -105,7 +105,7 @@ def IniciarSesion(Solicitud: SolicitudIniciarSesion):
 
         # Verificar si la cuenta fue aprobada por el administrador
         EstaAprobado = bool(UsuarioFila["Aprobado"]) if "Aprobado" in UsuarioFila.keys() else True
-        if not EstaAprobado and UsuarioFila["RolUsuario"] != "Administrador":
+        if not EstaAprobado and UsuarioFila["RolUsuario"] not in ("Administrador", "Ganadero"):
             raise HTTPException(
                 status_code=403, 
                 detail="Su cuenta esta pendiente de aprobacion por el administrador."

@@ -208,7 +208,7 @@ export function Dashboard({
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                1. Población Bovina Total y Demografía
+                Población Bovina Total y Demografía
               </h2>
               <p className="text-[11px] text-slate-500">
                 Inventario consolidado, biomasa activa y desglose por sexo y etapas etarias
@@ -388,7 +388,7 @@ export function Dashboard({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  2. Animales en Tratamiento Médico y Cuarentena
+                  Animales en Tratamiento Médico y Cuarentena
                 </h2>
                 {TotalEnfermos > 0 ? (
                   <span className="px-2 py-0.5 bg-rose-100 text-rose-800 border border-rose-300 rounded text-[10px] font-bold animate-pulse">
@@ -529,7 +529,7 @@ export function Dashboard({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  3. Próximos Eventos Reproductivos y Gestación
+                  Próximos Eventos Reproductivos y Gestación
                 </h2>
                 <span className="px-2 py-0.5 bg-indigo-100 text-indigo-800 border border-indigo-300 rounded text-[10px] font-bold">
                   {TotalGestantes} hembra(s) gestante(s)

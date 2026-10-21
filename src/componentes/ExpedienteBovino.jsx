@@ -147,7 +147,7 @@ export function ExpedienteBovino({
           <div className="border border-slate-200 rounded p-4 bg-slate-50/50">
             <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-3 flex items-center gap-1.5">
               <Calendar className="w-4 h-4 text-emerald-600" />
-              1. Identificador y Datos Biologicos
+              Identificador y Datos Biológicos
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div>
@@ -189,7 +189,7 @@ export function ExpedienteBovino({
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <Scale className="w-4 h-4 text-emerald-600" />
-                2. Composicion Genetica y Linaje
+                Composición Genética y Linaje
               </h3>
               {!ModoEdicionRaza ? (
                 <button
@@ -287,7 +287,7 @@ export function ExpedienteBovino({
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <HeartPulse className="w-4 h-4 text-rose-600" />
-                3. Estado de Salud y Reproduccion
+                Estado de Salud y Reproducción
               </h3>
               <button
                 onClick={() => EstablecerModoEdicionSalud(!ModoEdicionSalud)}
@@ -391,7 +391,7 @@ export function ExpedienteBovino({
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
-                4. Traslados y Operaciones Comerciales
+                Traslados y Operaciones Comerciales
               </h3>
               <div className="flex items-center gap-2">
                 <button

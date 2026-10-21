@@ -138,7 +138,7 @@ export function BarraSuperior({
                 <span className="max-w-[100px] truncate font-medium text-[11px]">
                   {UsuarioActual.NombreUsuario || (UsuarioActual.NombreCompleto ? UsuarioActual.NombreCompleto.split(' ')[0] : 'Usuario')}
                 </span>
-                {UsuarioActual.RolUsuario === 'Administrador' && ConteoPendientesAprobacion > 0 && (
+                {['Administrador', 'Ganadero'].includes(UsuarioActual.RolUsuario) && ConteoPendientesAprobacion > 0 && (
                   <span
                     title={`${ConteoPendientesAprobacion} operador(es) pendiente(s) de aprobacion`}
                     className="w-4 h-4 rounded-full bg-amber-500 text-slate-950 font-extrabold text-[10px] flex items-center justify-center animate-pulse"
@@ -167,7 +167,7 @@ export function BarraSuperior({
                       </span>
                     </div>
 
-                    {UsuarioActual.RolUsuario === 'Administrador' && (
+                    {['Administrador', 'Ganadero'].includes(UsuarioActual.RolUsuario) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -178,7 +178,7 @@ export function BarraSuperior({
                       >
                         <div className="flex items-center gap-2">
                           <User className="w-3.5 h-3.5 text-amber-600" />
-                          <span>Aprobacion de Operadores</span>
+                          <span>{UsuarioActual.RolUsuario === 'Ganadero' ? 'Usuarios y Administradores' : 'Aprobacion de Operadores'}</span>
                         </div>
                         {ConteoPendientesAprobacion > 0 && (
                           <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 rounded-full text-[10px] font-bold">
