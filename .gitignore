@@ -1,8 +1,82 @@
+# ==============================================================================
+# AgroBovino - Git Ignore Rules
+# Security & Confidentiality: Prevent committing secrets, databases, and environments
+# ==============================================================================
+
+# 1. Environment & Secret Configuration Files (Confidential)
+.env
+.env.*
+.env.example
+*.env
+*.env.local
+*.env.development
+*.env.test
+*.env.production
+
+# 2. Private Keys, Certificates & Authentication Tokens (Confidential)
+*.pem
+*.key
+*.crt
+*.pfx
+*.p12
+*.token
+*.secret
+credentials.json
+serviceAccountKey*.json
+client_secret*.json
+
+# 3. Database Storage & SQLite WAL/Journal Files (Confidential App Data)
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+AgroBovinoDatos.db*
+
+# 4. Backups, Data Dumps & Export Files (Confidential Livestock Data)
+RespaldoAgroBovino*.json
+respaldo*.json
+*.dump
+*.bak
+*.backup
+
+# 5. Dependencies & Build Artifacts
 node_modules/
-build/
 dist/
+build/
 coverage/
+.cache/
+.turbo/
+
+# 6. Python Environments & Bytecode
+__pycache__/
+backend/__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+
+# 7. Operating System & Local Shortcuts
 .DS_Store
+Thumbs.db
+*.lnk
+desktop.ini
+
+# 8. Logs & Diagnostic Traces
 *.log
-.env*
-!.env.example
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 9. IDE & Editor Workspaces
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 10. Temporary Files
+*.tmp
+*.temp
