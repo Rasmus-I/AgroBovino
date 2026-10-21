@@ -1,0 +1,6 @@
+{
+  "name": "AgroBovino - Sistema de Manejo de Ganado Bovino",
+  "description": "Sistema integral de gestion para ganado bovino, control biologico, estado de salud, reproduccion, alimentacion y traslados.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

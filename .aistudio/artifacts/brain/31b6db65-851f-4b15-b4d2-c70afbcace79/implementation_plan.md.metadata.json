@@ -1,0 +1,6 @@
+{
+  "summary": "Plan de implementacion revisado y enriquecido para el Sistema de Manejo de Ganado Bovino (AgroBovino). Incluye la integracion completa con Supabase (PostgreSQL, esquema DDL, cliente @supabase/supabase-js y sincronizacion), pantalla de inicio de sesion con autorregistro, cuenta de administrador predeterminada sin contrasena con configuracion de cuenta, particion estricta por sitios u organizaciones (granjas), selector de sitios con aislamiento absoluto de datos, diseno riguroso sin bloat y apego estricto a las normas de estilo NASA (PascalCase, sin guiones bajos, sin tildes).",
+  "updatedAt": "2026-10-19T04:41:51.111397581Z",
+  "requestFeedback": true,
+  "userFacing": true
+}
