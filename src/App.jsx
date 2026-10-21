@@ -7,6 +7,7 @@ import { ListadoBovinos } from './componentes/ListadoBovinos.jsx';
 import { ExpedienteBovino } from './componentes/ExpedienteBovino.jsx';
 import { FormularioBovino } from './componentes/FormularioBovino.jsx';
 import { ControlAlimentacion } from './componentes/ControlAlimentacion.jsx';
+import { Dashboard } from './componentes/Dashboard.jsx';
 import { RegistroOperaciones } from './componentes/RegistroOperaciones.jsx';
 import { VistaComposicionRaza } from './componentes/VistaComposicionRaza.jsx';
 import { VistaHistorialClinico } from './componentes/VistaHistorialClinico.jsx';
@@ -30,8 +31,8 @@ export default function App() {
   const [PestanaModalCuenta, EstablecerPestanaModalCuenta] = useState('Perfil');
   const [ConteoPendientesAprobacion, EstablecerConteoPendientesAprobacion] = useState(0);
 
-  // 3. Estado de Navegacion (Las 6 secciones del sistema)
-  const [PestanaActiva, EstablecerPestanaActiva] = useState('ListaBovinos');
+  // 3. Estado de Navegacion (Las 7 secciones del sistema, iniciando en Dashboard)
+  const [PestanaActiva, EstablecerPestanaActiva] = useState('Dashboard');
   const [SubPestanaManejo, EstablecerSubPestanaManejo] = useState('Alimentacion');
 
   // 4. Datos del Hato Ganadero
@@ -282,6 +283,21 @@ export default function App() {
           </div>
         ) : (
           <>
+            {/* Pestana 0: Dashboard General Ejecutivo */}
+            {PestanaActiva === 'Dashboard' && (
+              <Dashboard
+                Bovinos={Bovinos}
+                AlSeleccionarBovino={EstablecerBovinoSeleccionado}
+                AlNavegarPestana={EstablecerPestanaActiva}
+                AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
+                SitioActivoNombre={
+                  SitioActivoId === 'TODOS'
+                    ? 'Todos los Sitios (Consolidado)'
+                    : (Sitios.find(S => S.IdSitio === SitioActivoId)?.NombreSitio || 'Sitio Activo')
+                }
+              />
+            )}
+
             {/* Pestana 1: Lista de Bovinos */}
             {PestanaActiva === 'ListaBovinos' && (
               <ListadoBovinos

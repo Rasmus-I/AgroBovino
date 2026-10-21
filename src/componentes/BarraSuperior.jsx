@@ -3,7 +3,7 @@
 // Reglas de Codificacion NASA: PascalCase estricto, sin guiones bajos, sin tildes, espanol tecnico
 
 import React, { useState } from 'react';
-import { Plus, Download, Building, User, ChevronDown, LogOut, Settings, PlusCircle, Menu as IconoMenu, X as IconoCerrar, ClipboardList, UserPlus, Dna, Stethoscope, Briefcase, Database } from 'lucide-react';
+import { Plus, Download, Building, User, ChevronDown, LogOut, Settings, PlusCircle, Menu as IconoMenu, X as IconoCerrar, ClipboardList, UserPlus, Dna, Stethoscope, Briefcase, Database, LayoutDashboard } from 'lucide-react';
 
 export function BarraSuperior({
   PestanaActiva,
@@ -23,8 +23,9 @@ export function BarraSuperior({
   const [MenuUsuarioAbierto, EstablecerMenuUsuarioAbierto] = useState(false);
   const [MenuHamburguesaAbierto, EstablecerMenuHamburguesaAbierto] = useState(false);
 
-  // Las 6 secciones convertidas en lista desplegable / menu hamburguesa:
+  // Las secciones convertidas en lista desplegable / menu hamburguesa:
   const Pestanas = [
+    { Id: 'Dashboard', Etiqueta: 'Dashboard General', Icono: LayoutDashboard, Descripcion: 'Resumen visual de poblacion, salud y reproduccion' },
     { Id: 'ListaBovinos', Etiqueta: 'Lista de Bovinos', Icono: ClipboardList, Descripcion: 'Censo e inventario general del hato' },
     { Id: 'RegistroBovino', Etiqueta: 'Registro de Bovino', Icono: UserPlus, Descripcion: 'Alta rapida y formulario de ficha individual' },
     { Id: 'ComposicionRaza', Etiqueta: 'Composicion de Raza', Icono: Dna, Descripcion: 'Mestizaje, porcentajes y genetica' },
@@ -288,11 +289,50 @@ export function BarraSuperior({
               {Pestanas.find(P => P.Id === PestanaActiva)?.Etiqueta || 'Lista de Bovinos'}
             </span>
           </div>
+          {/* Accesos directos rapidos a Dashboard, Inventario y Sanidad */}
+          <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-[#c4bdae]">
+            <button
+              type="button"
+              onClick={() => AlCambiarPestana('Dashboard')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                PestanaActiva === 'Dashboard'
+                  ? 'bg-[#1b4332] text-white shadow-2xs'
+                  : 'bg-[#f8f5ee] hover:bg-white text-slate-700 border border-[#b8b09f]'
+              }`}
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Dashboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => AlCambiarPestana('ListaBovinos')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                PestanaActiva === 'ListaBovinos'
+                  ? 'bg-[#1b4332] text-white shadow-2xs'
+                  : 'bg-[#f8f5ee] hover:bg-white text-slate-700 border border-[#b8b09f]'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Inventario</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => AlCambiarPestana('HistorialClinico')}
+              className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                PestanaActiva === 'HistorialClinico'
+                  ? 'bg-[#1b4332] text-white shadow-2xs'
+                  : 'bg-[#f8f5ee] hover:bg-white text-slate-700 border border-[#b8b09f]'
+              }`}
+            >
+              <Stethoscope className="w-3.5 h-3.5" />
+              <span>Sanidad</span>
+            </button>
+          </div>
         </div>
 
         {/* Acceso Rapido Adicional en la barra */}
-        <span className="text-[11px] text-slate-500 italic hidden sm:inline">
-          Haz clic en &ldquo;Modulos del Sistema&rdquo; para cambiar de seccion
+        <span className="text-[11px] text-slate-500 italic hidden md:inline">
+          Haz clic en &ldquo;Modulos del Sistema&rdquo; para ver todas las 7 secciones
         </span>
       </div>
     </header>
