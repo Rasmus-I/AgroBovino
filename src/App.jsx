@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { BarraSuperior } from './componentes/BarraSuperior.jsx';
+import { BarraLateral, ModulosNavegacion } from './componentes/BarraLateral.jsx';
 import { ListadoBovinos } from './componentes/ListadoBovinos.jsx';
 import { ExpedienteBovino } from './componentes/ExpedienteBovino.jsx';
 import { FormularioBovino } from './componentes/FormularioBovino.jsx';
@@ -12,6 +13,8 @@ import { RegistroOperaciones } from './componentes/RegistroOperaciones.jsx';
 import { VistaComposicionRaza } from './componentes/VistaComposicionRaza.jsx';
 import { VistaHistorialClinico } from './componentes/VistaHistorialClinico.jsx';
 import { ImportadorReferencias } from './componentes/ImportadorReferencias.jsx';
+import { VistaConfiguracion } from './componentes/VistaConfiguracion.jsx';
+import { VistaFinanzasFinca } from './componentes/VistaFinanzasFinca.jsx';
 import { PantallaInicioSesion } from './componentes/PantallaInicioSesion.jsx';
 import { ModalCrearSitio } from './componentes/ModalCrearSitio.jsx';
 import { ModalConfiguracionCuenta } from './componentes/ModalConfiguracionCuenta.jsx';
@@ -21,14 +24,7 @@ import { Truck, Wheat } from 'lucide-react';
 
 export default function App() {
   // 1. Estado de Sesion del Usuario
-  const [UsuarioActual, EstablecerUsuarioActual] = useState(() => {
-    const Sesion = ClienteApiRest.ObtenerUsuarioSesion();
-    if (Sesion && Sesion.IdUsuario === 'USR-ADMIN' && Sesion.NombreUsuario === 'qkthr') {
-      Sesion.NombreUsuario = 'admin';
-      ClienteApiRest.GuardarUsuarioSesion(Sesion);
-    }
-    return Sesion;
-  });
+  const [UsuarioActual, EstablecerUsuarioActual] = useState(null);
 
   // 2. Estado de Sitios u Organizaciones Ganaderas (Con soporte para vista consolidada TODOS)
   const [Sitios, EstablecerSitios] = useState([]);
@@ -41,6 +37,8 @@ export default function App() {
   // 3. Estado de Navegacion (Las 7 secciones del sistema, iniciando en Dashboard)
   const [PestanaActiva, EstablecerPestanaActiva] = useState('Dashboard');
   const [SubPestanaManejo, EstablecerSubPestanaManejo] = useState('Alimentacion');
+  const [MenuMovilAbierto, EstablecerMenuMovilAbierto] = useState(false);
+  const [SidebarColapsado, EstablecerSidebarColapsado] = useState(false);
 
   // 4. Datos del Hato Ganadero
   const [Bovinos, EstablecerBovinos] = useState([]);
@@ -48,6 +46,23 @@ export default function App() {
   const [BovinoSeleccionado, EstablecerBovinoSeleccionado] = useState(null);
   const [MostrarModalNuevo, EstablecerMostrarModalNuevo] = useState(false);
   const [Cargando, EstablecerCargando] = useState(true);
+
+  // 5. Estado de Configuracion Global del Sistema (Honduras: Lempiras por defecto)
+  const [ConfiguracionSistema, EstablecerConfiguracionSistema] = useState({
+    SimboloMoneda: 'L',
+    NombreMoneda: 'Lempira Hondureño',
+    UmbralAlertaStock: '1000',
+    NombreFinca: 'Hacienda Ganadera El Paraíso',
+    UnidadPeso: 'kg',
+  });
+
+  useEffect(() => {
+    ClienteApiRest.ObtenerConfiguracionSistema().then((Config) => {
+      if (Config) {
+        EstablecerConfiguracionSistema(Config);
+      }
+    });
+  }, []);
 
   // Actualizar conteo de solicitudes pendientes para administradores
   const ActualizarConteoPendientes = useCallback(async () => {
@@ -125,14 +140,27 @@ export default function App() {
     }
   };
 
-  // Autenticacion del usuario
-  const ManejarAutenticacion = (Usuario) => {
-    EstablecerUsuarioActual(Usuario);
-    if (Usuario.IdSitioPredeterminado) {
-      ManejarCambiarSitio(Usuario.IdSitioPredeterminado);
-    } else {
-      ManejarCambiarSitio('TODOS');
+  // Eliminación de una ubicación (Solo Administradores)
+  const ManejarEliminarSitio = async (IdSitioAEliminar) => {
+    try {
+      await ClienteApiRest.EliminarSitio(IdSitioAEliminar);
+      const ListaActualizada = await CargarSitios();
+      if (SitioActivoId === IdSitioAEliminar) {
+        const NuevoSitio = ListaActualizada[0]?.IdSitio || 'TODOS';
+        await ManejarCambiarSitio(NuevoSitio);
+      } else {
+        await CargarDatosSitio(SitioActivoId);
+      }
+    } catch (ErrorElim) {
+      console.error('Error al eliminar sitio:', ErrorElim);
     }
+  };
+
+  // Autenticacion del usuario (recibe el sitio seleccionado en la pantalla de inicio)
+  const ManejarAutenticacion = (Usuario, SitioSeleccionadoId) => {
+    EstablecerUsuarioActual(Usuario);
+    const SitioAActivar = SitioSeleccionadoId || Usuario.IdSitioPredeterminado || 'TODOS';
+    ManejarCambiarSitio(SitioAActivar);
   };
 
   const ManejarCerrarSesion = () => {
@@ -188,12 +216,27 @@ export default function App() {
     await CargarDatosSitio(SitioActivoId);
   };
 
+  const ManejarEliminarInsumo = async (IdAlimento) => {
+    await ClienteApiRest.EliminarInsumoAlimentacion(IdAlimento);
+    await CargarDatosSitio(SitioActivoId);
+  };
+
   const ManejarRegistrarTraslado = async (Traslado) => {
     const IdSitioFinal = Traslado.IdSitio || (SitioActivoId !== 'TODOS' ? SitioActivoId : (Sitios[0]?.IdSitio || 'SITIO-01'));
     await ClienteApiRest.RegistrarTraslado({
       ...Traslado,
       IdSitio: IdSitioFinal,
     });
+    await CargarDatosSitio(SitioActivoId);
+  };
+
+  const ManejarEliminarTraslado = async (IdOperacion, IdArete, TrasladoObj) => {
+    await ClienteApiRest.EliminarTraslado(IdOperacion, IdArete, TrasladoObj);
+    await CargarDatosSitio(SitioActivoId);
+  };
+
+  const ManejarActualizarTraslado = async (TrasladoActualizado) => {
+    await ClienteApiRest.ActualizarTraslado(TrasladoActualizado);
     await CargarDatosSitio(SitioActivoId);
   };
 
@@ -239,8 +282,11 @@ export default function App() {
   // Si no existen sitios registrados, permitir o requerir la creacion del primer sitio
   const RequiereCreacionSitio = Sitios.length === 0;
 
+  const ModuloActualObj = ModulosNavegacion.find(M => M.Id === PestanaActiva);
+  const TituloModuloActual = ModuloActualObj ? ModuloActualObj.Etiqueta : 'Dashboard General';
+
   return (
-    <div className="min-h-screen bg-[#f3efe6] flex flex-col text-slate-900 font-sans">
+    <div className="min-h-screen bg-[#f3efe6] flex text-slate-900 font-sans antialiased overflow-hidden">
       {/* Modal Obligatorio o Manual de Creacion de Sitio */}
       {(MostrarModalCrearSitio || RequiereCreacionSitio) && (
         <ModalCrearSitio
@@ -262,48 +308,68 @@ export default function App() {
         />
       )}
 
-      {/* Barra Superior con Selector de Sitios, Consolidado y Menu de Usuario */}
-      <BarraSuperior
+      {/* Sidebar Izquierdo:
+          - En pantallas >= 768px: Visible por defecto con botones grandes y claros
+          - En pantallas < 768px: Oculto como drawer hasta pulsar 'Menu'
+      */}
+      <BarraLateral
         PestanaActiva={PestanaActiva}
         AlCambiarPestana={EstablecerPestanaActiva}
-        AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
-        AlExportarDatos={ManejarExportarDatos}
         TotalBovinos={Bovinos.length}
         Sitios={Sitios}
         SitioActivoId={SitioActivoId}
         AlCambiarSitio={ManejarCambiarSitio}
         AlAbrirCrearSitio={() => EstablecerMostrarModalCrearSitio(true)}
-        UsuarioActual={UsuarioActual}
-        AlAbrirConfiguracionCuenta={(Pestana = 'Perfil') => {
-          EstablecerPestanaModalCuenta(Pestana);
-          EstablecerMostrarModalCuenta(true);
-        }}
-        AlCerrarSesion={ManejarCerrarSesion}
-        ConteoPendientesAprobacion={ConteoPendientesAprobacion}
+        AbiertoEnMovil={MenuMovilAbierto}
+        AlCerrarMovil={() => EstablecerMenuMovilAbierto(false)}
+        Colapsado={SidebarColapsado}
+        AlToggleColapsar={() => EstablecerSidebarColapsado(P => !P)}
       />
 
-      {/* Area de Contenido Principal */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 md:p-8 overflow-y-auto space-y-6 transition-all duration-200">
-        {Cargando ? (
-          <div className="flex items-center justify-center p-12 text-slate-500 font-medium text-xs">
-            Cargando registros ganaderos...
-          </div>
-        ) : (
-          <>
-            {/* Pestana 0: Dashboard General Ejecutivo */}
-            {PestanaActiva === 'Dashboard' && (
-              <Dashboard
-                Bovinos={Bovinos}
-                AlSeleccionarBovino={EstablecerBovinoSeleccionado}
-                AlNavegarPestana={EstablecerPestanaActiva}
-                AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
-                SitioActivoNombre={
-                  SitioActivoId === 'TODOS'
-                    ? 'Todos los Sitios (Consolidado)'
-                    : (Sitios.find(S => S.IdSitio === SitioActivoId)?.NombreSitio || 'Sitio Activo')
-                }
-              />
-            )}
+      {/* Contenedor Principal Derecho (Barra Superior + Main Content) */}
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+        {/* Barra Superior Compacta con Control de Usuario y Menu Movil */}
+        <BarraSuperior
+          AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
+          AlExportarDatos={ManejarExportarDatos}
+          UsuarioActual={UsuarioActual}
+          AlAbrirConfiguracionCuenta={(Pestana = 'Perfil') => {
+            EstablecerPestanaModalCuenta(Pestana);
+            EstablecerMostrarModalCuenta(true);
+          }}
+          AlCerrarSesion={ManejarCerrarSesion}
+          ConteoPendientesAprobacion={ConteoPendientesAprobacion}
+          AlAbrirMenuMovil={() => EstablecerMenuMovilAbierto(true)}
+          TituloSeccionActual={TituloModuloActual}
+          SidebarColapsado={SidebarColapsado}
+          AlToggleSidebar={() => EstablecerSidebarColapsado(P => !P)}
+        />
+
+        {/* Area de Contenido Principal con Auto-Scroll y Escala Fluida */}
+        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden p-2 sm:p-3 md:p-5 lg:p-6 space-y-3 sm:space-y-4 md:space-y-6 transition-all duration-150">
+          <div className="w-full max-w-full min-w-0 mx-auto space-y-3 sm:space-y-4 md:space-y-6">
+            {Cargando ? (
+              <div className="flex items-center justify-center p-12 text-slate-500 font-medium text-xs">
+                Cargando registros ganaderos...
+              </div>
+            ) : (
+              <>
+                {/* Pestana 0: Dashboard General Ejecutivo */}
+                {PestanaActiva === 'Dashboard' && (
+                  <Dashboard
+                    Bovinos={Bovinos}
+                    AlSeleccionarBovino={EstablecerBovinoSeleccionado}
+                    AlNavegarPestana={EstablecerPestanaActiva}
+                    AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
+                    SitiosDisponibles={Sitios}
+                    AlActualizarInventario={() => CargarDatosSitio(SitioActivoId)}
+                    SitioActivoNombre={
+                      SitioActivoId === 'TODOS'
+                        ? 'Todos los Sitios (Consolidado)'
+                        : (Sitios.find(S => S.IdSitio === SitioActivoId)?.NombreSitio || 'Sitio Activo')
+                    }
+                  />
+                )}
 
             {/* Pestana 1: Lista de Bovinos */}
             {PestanaActiva === 'ListaBovinos' && (
@@ -312,6 +378,8 @@ export default function App() {
                 AlSeleccionarBovino={EstablecerBovinoSeleccionado}
                 AlEliminarBovino={ManejarEliminarBovino}
                 AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
+                SitiosDisponibles={Sitios}
+                AlActualizarInventario={() => CargarDatosSitio(SitioActivoId)}
               />
             )}
 
@@ -374,29 +442,57 @@ export default function App() {
 
                 {SubPestanaManejo === 'Alimentacion' ? (
                   <ControlAlimentacion
+                    Alimentos={Alimentos}
                     Insumos={Alimentos}
                     AlRegistrarInsumo={ManejarRegistrarInsumo}
                     AlRegistrarConsumo={ManejarRegistrarConsumo}
+                    AlEliminarInsumo={ManejarEliminarInsumo}
+                    UsuarioActual={UsuarioActual}
+                    SimboloMoneda={ConfiguracionSistema?.SimboloMoneda || 'L'}
                   />
                 ) : (
                   <RegistroOperaciones
                     Bovinos={Bovinos}
                     AlRegistrarTraslado={ManejarRegistrarTraslado}
                     AlRegistrarTransaccion={ManejarRegistrarTransaccion}
+                    UsuarioActual={UsuarioActual}
+                    AlEliminarTraslado={ManejarEliminarTraslado}
+                    AlActualizarTraslado={ManejarActualizarTraslado}
+                    SimboloMoneda={ConfiguracionSistema?.SimboloMoneda || 'L'}
                   />
                 )}
               </div>
             )}
 
-            {/* Pestana 6: Administracion, Respaldo e Integracion Supabase */}
+            {/* Pestana 7: Finanzas de la Finca (Leche, Flujo de Caja, Estimador y Engorde) */}
+            {PestanaActiva === 'FinanzasFinca' && (
+              <VistaFinanzasFinca
+                UsuarioActual={UsuarioActual}
+                SitioActivoId={SitioActivoId}
+                ConfiguracionSistema={ConfiguracionSistema}
+                Bovinos={Bovinos}
+              />
+            )}
+
+            {/* Pestana 8: Configuracion del Sistema, Moneda Lps, Respaldo y Supabase */}
             {PestanaActiva === 'AdministracionRespaldo' && (
-              <ImportadorReferencias
+              <VistaConfiguracion
+                UsuarioActual={UsuarioActual}
+                ConfiguracionActual={ConfiguracionSistema}
+                AlActualizarConfiguracion={(NuevaCfg) => EstablecerConfiguracionSistema(NuevaCfg)}
+                Bovinos={Bovinos}
+                SitiosDisponibles={Sitios}
+                AlEliminarSitio={ManejarEliminarSitio}
+                AlAbrirCrearSitio={() => EstablecerMostrarModalCrearSitio(true)}
                 AlCargarBovinosNuevos={ManejarCargarBovinosNuevos}
+                AlVolverDashboard={() => EstablecerPestanaActiva('Dashboard')}
               />
             )}
           </>
         )}
-      </main>
+          </div>
+        </main>
+      </div>
 
       {/* Modal de Nuevo Bovino Flotante */}
       {MostrarModalNuevo && (

@@ -5,6 +5,18 @@ const ClaveAlmacenamientoLocal = 'AgroBovinoDatosCliente';
 const ClaveAlmacenamientoSesion = 'AgroBovinoSesionUsuario';
 const ClaveAlmacenamientoSitio = 'AgroBovinoSitioActivo';
 const ClaveAlmacenamientoSupabase = 'AgroBovinoSupabaseConfig';
+const ClaveAlmacenamientoConfiguracion = 'AgroBovinoConfiguracion';
+
+export const SimboloMonedaHonduras = 'L';
+
+export function FormatearMoneda(Monto, Simbolo = 'L') {
+  const ValorNumero = Number(Monto) || 0;
+  const Formateado = ValorNumero.toLocaleString('es-HN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${Simbolo} ${Formateado}`;
+}
 
 function ObtenerDatosRespaldoLocal() {
   try {
@@ -37,18 +49,18 @@ function ObtenerDatosRespaldoLocal() {
       {
         IdUsuario: 'USR-ADMIN',
         NombreUsuario: 'admin',
-        CorreoElectronico: 'admin@agrobovino.local',
+        CorreoElectronico: 'admin@finca.com',
         ClaveAcceso: '',
         NombreCompleto: 'Administrador Principal',
-        RolUsuario: 'Ganadero',
+        RolUsuario: 'Administrador',
         IdSitioPredeterminado: 'SITIO-01',
       },
       {
         IdUsuario: 'USR-QKTHR',
         NombreUsuario: 'qkthr',
-        CorreoElectronico: 'qkthr@agrobovino.local',
+        CorreoElectronico: 'qkthr@finca.com',
         ClaveAcceso: '',
-        NombreCompleto: 'Usuario qkthr',
+        NombreCompleto: 'QKTHR Ganadero',
         RolUsuario: 'Ganadero',
         IdSitioPredeterminado: 'SITIO-01',
       },
@@ -370,16 +382,23 @@ export const ClienteApiRest = {
   },
 
   async ListarUsuarios() {
+    let Lista = [];
     try {
       const Respuesta = await fetch('/api/v1/autenticacion/usuarios');
       if (Respuesta.ok) {
-        return await Respuesta.json();
+        Lista = await Respuesta.json();
       }
     } catch (ErrorRed) {
       console.warn('Contingencia al listar usuarios:', ErrorRed);
+      const Local = ObtenerDatosRespaldoLocal();
+      Lista = Local.Usuarios || [];
     }
-    const Local = ObtenerDatosRespaldoLocal();
-    return Local.Usuarios || [];
+    return (Lista || []).filter(
+      (U) =>
+        U.IdUsuario !== 'USR-QKTHR' &&
+        (U.NombreUsuario || '').toLowerCase() !== 'qkthr' &&
+        (U.CorreoElectronico || '').toLowerCase() !== 'qkthr@finca.com'
+    );
   },
 
   async AprobarUsuario(IdUsuario, Aprobado = true) {
@@ -483,6 +502,225 @@ export const ClienteApiRest = {
       }
       throw new Error(ErrorRed.message);
     }
+  },
+
+  async ValidarCredencialesAdmin(ClaveAcceso) {
+    try {
+      const Respuesta = await fetch('/api/v1/autenticacion/validar-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ClaveAcceso: ClaveAcceso || '' }),
+      });
+      if (Respuesta.ok) {
+        return await Respuesta.json();
+      }
+      const ErrorData = await Respuesta.json().catch(() => ({}));
+      throw new Error(ErrorData.Mensaje || 'Contraseña de administrador incorrecta');
+    } catch (ErrorRed) {
+      if (ErrorRed.message && ErrorRed.message.includes('incorrecta')) {
+        throw ErrorRed;
+      }
+      // Fallback local: verificar si la clave coincide con algun usuario administrador
+      const Local = ObtenerDatosRespaldoLocal();
+      const Admins = (Local.Usuarios || []).filter(
+        U => ['Administrador', 'Ganadero'].includes(U.RolUsuario) && U.Activo !== 0
+      );
+      const ClaveLimpia = (ClaveAcceso || '').trim();
+      const Encontrado = Admins.find(U => (U.ClaveAcceso || '').trim() === ClaveLimpia);
+      if (Encontrado) {
+        return { Valido: true, Mensaje: 'Autorizacion concedida localmente' };
+      }
+      throw new Error('Contraseña de administrador incorrecta');
+    }
+  },
+
+  // ============================================================================
+  // CONFIGURACION GLOBAL DEL SISTEMA (HONDURAS / LEMPIRAS)
+  // ============================================================================
+
+  async ObtenerConfiguracionSistema() {
+    try {
+      const Respuesta = await fetch('/api/v1/configuracion');
+      if (Respuesta.ok) {
+        const Config = await Respuesta.json();
+        localStorage.setItem(ClaveAlmacenamientoConfiguracion, JSON.stringify(Config));
+        return Config;
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia al obtener configuracion:', ErrorRed);
+    }
+
+    try {
+      const Guardada = localStorage.getItem(ClaveAlmacenamientoConfiguracion);
+      if (Guardada) return JSON.parse(Guardada);
+    } catch {}
+
+    return {
+      SimboloMoneda: 'L',
+      NombreMoneda: 'Lempira Hondureño',
+      UmbralAlertaStock: '1000',
+      NombreFinca: 'Hacienda Ganadera El Paraíso',
+      UnidadPeso: 'kg',
+    };
+  },
+
+  async GuardarConfiguracionSistema(NuevosAjustes) {
+    try {
+      const Respuesta = await fetch('/api/v1/configuracion', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(NuevosAjustes),
+      });
+      if (Respuesta.ok) {
+        const Datos = await Respuesta.json();
+        const ConfigFinal = Datos.Configuracion || NuevosAjustes;
+        localStorage.setItem(ClaveAlmacenamientoConfiguracion, JSON.stringify(ConfigFinal));
+        return ConfigFinal;
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia al guardar configuracion:', ErrorRed);
+    }
+
+    const ConfigActual = await this.ObtenerConfiguracionSistema();
+    const Actualizada = { ...ConfigActual, ...NuevosAjustes };
+    localStorage.setItem(ClaveAlmacenamientoConfiguracion, JSON.stringify(Actualizada));
+    return Actualizada;
+  },
+
+  // ============================================================================
+  // FINANZAS DE LA FINCA Y VENTA DE LECHE (PEQUEÑA EXPLOTACION GANADERA)
+  // ============================================================================
+
+  async ListarFinanzasFinca(IdSitio = 'TODOS') {
+    try {
+      const Url = IdSitio && IdSitio !== 'TODOS'
+        ? `/api/v1/finanzas-finca?IdSitio=${encodeURIComponent(IdSitio)}`
+        : '/api/v1/finanzas-finca';
+      const Respuesta = await fetch(Url);
+      if (Respuesta.ok) {
+        return await Respuesta.json();
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia al listar finanzas:', ErrorRed);
+    }
+    const Local = ObtenerDatosRespaldoLocal();
+    const Finanzas = Local.RegistrosFinancieros || [];
+    if (IdSitio && IdSitio !== 'TODOS') {
+      return Finanzas.filter(F => F.IdSitio === IdSitio);
+    }
+    return Finanzas;
+  },
+
+  async RegistrarFinanzaFinca(DatosFinanza) {
+    try {
+      const Respuesta = await fetch('/api/v1/finanzas-finca', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(DatosFinanza),
+      });
+      if (Respuesta.ok) {
+        const Datos = await Respuesta.json();
+        return Datos.Registro;
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia al registrar finanza:', ErrorRed);
+    }
+    const Local = ObtenerDatosRespaldoLocal();
+    if (!Local.RegistrosFinancieros) Local.RegistrosFinancieros = [];
+    const Nuevo = {
+      IdFinanza: DatosFinanza.IdFinanza || `FIN-${Date.now().toString(36).toUpperCase()}`,
+      IdSitio: DatosFinanza.IdSitio || 'SITIO-01',
+      Tipo: DatosFinanza.Tipo,
+      Categoria: DatosFinanza.Categoria,
+      Descripcion: DatosFinanza.Descripcion,
+      Monto: Number(DatosFinanza.Monto) || 0,
+      Fecha: DatosFinanza.Fecha || new Date().toISOString().split('T')[0],
+      Referencia: DatosFinanza.Referencia || '',
+    };
+    Local.RegistrosFinancieros.unshift(Nuevo);
+    GuardarDatosRespaldoLocal(Local);
+    return Nuevo;
+  },
+
+  async EliminarFinanzaFinca(IdFinanza) {
+    try {
+      const Respuesta = await fetch(`/api/v1/finanzas-finca/${encodeURIComponent(IdFinanza)}`, {
+        method: 'DELETE',
+      });
+      if (Respuesta.ok) return await Respuesta.json();
+    } catch (ErrorRed) {
+      console.warn('Contingencia al eliminar finanza:', ErrorRed);
+    }
+    const Local = ObtenerDatosRespaldoLocal();
+    Local.RegistrosFinancieros = (Local.RegistrosFinancieros || []).filter(F => F.IdFinanza !== IdFinanza);
+    GuardarDatosRespaldoLocal(Local);
+    return { Mensaje: 'Eliminado localmente' };
+  },
+
+  async ListarVentasLeche(IdSitio = 'TODOS') {
+    try {
+      const Url = IdSitio && IdSitio !== 'TODOS'
+        ? `/api/v1/leche-finca?IdSitio=${encodeURIComponent(IdSitio)}`
+        : '/api/v1/leche-finca';
+      const Respuesta = await fetch(Url);
+      if (Respuesta.ok) {
+        return await Respuesta.json();
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia al listar venta de leche:', ErrorRed);
+    }
+    const Local = ObtenerDatosRespaldoLocal();
+    const Leche = Local.RegistrosVentaLeche || [];
+    if (IdSitio && IdSitio !== 'TODOS') {
+      return Leche.filter(L => L.IdSitio === IdSitio);
+    }
+    return Leche;
+  },
+
+  async RegistrarVentaLeche(DatosLeche) {
+    try {
+      const Respuesta = await fetch('/api/v1/leche-finca', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(DatosLeche),
+      });
+      if (Respuesta.ok) {
+        const Datos = await Respuesta.json();
+        return Datos.Registro;
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia al registrar venta de leche:', ErrorRed);
+    }
+    const Local = ObtenerDatosRespaldoLocal();
+    if (!Local.RegistrosVentaLeche) Local.RegistrosVentaLeche = [];
+    const Nuevo = {
+      IdLeche: DatosLeche.IdLeche || `LCH-${Date.now().toString(36).toUpperCase()}`,
+      IdSitio: DatosLeche.IdSitio || 'SITIO-01',
+      Fecha: DatosLeche.Fecha || new Date().toISOString().split('T')[0],
+      LitrosVendidos: Number(DatosLeche.LitrosVendidos) || 0,
+      PrecioPorLitro: Number(DatosLeche.PrecioPorLitro) || 0,
+      TotalLempiras: Number(DatosLeche.TotalLempiras) || (Number(DatosLeche.LitrosVendidos) * Number(DatosLeche.PrecioPorLitro)),
+      Comprador: DatosLeche.Comprador || 'Quesería / Camión',
+      Observaciones: DatosLeche.Observaciones || '',
+    };
+    Local.RegistrosVentaLeche.unshift(Nuevo);
+    GuardarDatosRespaldoLocal(Local);
+    return Nuevo;
+  },
+
+  async EliminarVentaLeche(IdLeche) {
+    try {
+      const Respuesta = await fetch(`/api/v1/leche-finca/${encodeURIComponent(IdLeche)}`, {
+        method: 'DELETE',
+      });
+      if (Respuesta.ok) return await Respuesta.json();
+    } catch (ErrorRed) {
+      console.warn('Contingencia al eliminar registro de leche:', ErrorRed);
+    }
+    const Local = ObtenerDatosRespaldoLocal();
+    Local.RegistrosVentaLeche = (Local.RegistrosVentaLeche || []).filter(L => L.IdLeche !== IdLeche);
+    GuardarDatosRespaldoLocal(Local);
+    return { Mensaje: 'Eliminado localmente' };
   },
 
   // ============================================================================
@@ -657,6 +895,45 @@ export const ClienteApiRest = {
     return { Mensaje: 'Bovino guardado en almacenamiento local' };
   },
 
+  async CrearBovinosLote(ListaBovinos, IdSitioPredeterminado) {
+    const IdSitioActivo = IdSitioPredeterminado || this.ObtenerSitioActivo() || 'SITIO-01';
+    const BovinosConSitio = ListaBovinos.map(B => ({
+      ...B,
+      IdSitio: B.IdSitio || (IdSitioActivo !== 'TODOS' ? IdSitioActivo : 'SITIO-01'),
+    }));
+
+    try {
+      const Respuesta = await fetch('/api/v1/bovinos/lote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          Bovinos: BovinosConSitio,
+          IdSitioPredeterminado: IdSitioActivo !== 'TODOS' ? IdSitioActivo : 'SITIO-01',
+        }),
+      });
+      if (Respuesta.ok) {
+        return await Respuesta.json();
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia en importacion por lote:', ErrorRed);
+    }
+
+    const Local = ObtenerDatosRespaldoLocal();
+    if (!Local.Bovinos) Local.Bovinos = [];
+    let Procesados = 0;
+    for (const B of BovinosConSitio) {
+      const Indice = Local.Bovinos.findIndex(Existente => Existente.IdArete === B.IdArete);
+      if (Indice !== -1) {
+        Local.Bovinos[Indice] = { ...Local.Bovinos[Indice], ...B };
+      } else {
+        Local.Bovinos.push(B);
+      }
+      Procesados++;
+    }
+    GuardarDatosRespaldoLocal(Local);
+    return { Mensaje: `${Procesados} bovinos guardados en cache local`, TotalProcesados: Procesados };
+  },
+
   async EliminarBovino(IdArete) {
     try {
       const Respuesta = await fetch(`/api/v1/bovinos/${encodeURIComponent(IdArete)}`, {
@@ -688,7 +965,16 @@ export const ClienteApiRest = {
         : '/api/v1/alimentacion';
       const Respuesta = await fetch(Url);
       if (Respuesta.ok) {
-        return await Respuesta.json();
+        const ContentType = Respuesta.headers.get('content-type');
+        if (ContentType && ContentType.includes('application/json')) {
+          const DatosApi = await Respuesta.json();
+          if (Array.isArray(DatosApi)) {
+            const Local = ObtenerDatosRespaldoLocal();
+            Local.Alimentos = DatosApi;
+            GuardarDatosRespaldoLocal(Local);
+            return DatosApi;
+          }
+        }
       }
     } catch (ErrorRed) {
       console.warn('Contingencia en insumos de alimentacion:', ErrorRed);
@@ -702,8 +988,23 @@ export const ClienteApiRest = {
   },
 
   async RegistrarInsumoAlimentacion(Insumo) {
-    const IdSitio = this.ObtenerSitioActivo();
-    const InsumoConSitio = { ...Insumo, IdSitio: Insumo.IdSitio || IdSitio };
+    const SitioActivo = this.ObtenerSitioActivo();
+    const IdSitioReal = (Insumo.IdSitio && Insumo.IdSitio !== 'TODOS')
+      ? Insumo.IdSitio
+      : (SitioActivo && SitioActivo !== 'TODOS' ? SitioActivo : 'SITIO-01');
+
+    const InsumoConSitio = { ...Insumo, IdSitio: IdSitioReal };
+
+    // Siempre actualizar el almacenamiento local para renderizacion inmediata
+    const Local = ObtenerDatosRespaldoLocal();
+    if (!Local.Alimentos) Local.Alimentos = [];
+    const Indice = Local.Alimentos.findIndex(A => A.IdAlimento === InsumoConSitio.IdAlimento);
+    if (Indice !== -1) {
+      Local.Alimentos[Indice] = { ...Local.Alimentos[Indice], ...InsumoConSitio };
+    } else {
+      Local.Alimentos.push(InsumoConSitio);
+    }
+    GuardarDatosRespaldoLocal(Local);
 
     try {
       const Respuesta = await fetch('/api/v1/alimentacion', {
@@ -712,20 +1013,15 @@ export const ClienteApiRest = {
         body: JSON.stringify(InsumoConSitio),
       });
       if (Respuesta.ok) {
-        return await Respuesta.json();
+        const ContentType = Respuesta.headers.get('content-type');
+        if (ContentType && ContentType.includes('application/json')) {
+          return await Respuesta.json();
+        }
       }
     } catch (ErrorRed) {
       console.warn('Contingencia en registro de insumo:', ErrorRed);
     }
 
-    const Local = ObtenerDatosRespaldoLocal();
-    const Indice = (Local.Alimentos || []).findIndex(A => A.IdAlimento === InsumoConSitio.IdAlimento);
-    if (Indice !== -1) {
-      Local.Alimentos[Indice] = { ...Local.Alimentos[Indice], ...InsumoConSitio };
-    } else {
-      Local.Alimentos.push(InsumoConSitio);
-    }
-    GuardarDatosRespaldoLocal(Local);
     return { Mensaje: 'Insumo guardado localmente' };
   },
 
@@ -754,6 +1050,27 @@ export const ClienteApiRest = {
     return { Mensaje: 'Consumo registrado localmente' };
   },
 
+  async EliminarInsumoAlimentacion(IdAlimento) {
+    try {
+      const Respuesta = await fetch(`/api/v1/alimentacion/${encodeURIComponent(IdAlimento)}`, {
+        method: 'DELETE',
+      });
+      if (Respuesta.ok) {
+        const ContentType = Respuesta.headers.get('content-type');
+        if (ContentType && ContentType.includes('application/json')) {
+          return await Respuesta.json();
+        }
+      }
+    } catch (ErrorRed) {
+      console.warn('Contingencia en eliminacion de insumo:', ErrorRed);
+    }
+
+    const Local = ObtenerDatosRespaldoLocal();
+    Local.Alimentos = (Local.Alimentos || []).filter(A => A.IdAlimento !== IdAlimento);
+    GuardarDatosRespaldoLocal(Local);
+    return { Mensaje: 'Insumo eliminado localmente' };
+  },
+
   // ============================================================================
   // OPERACIONES DE TRASLADO Y TRANSACCIONES
   // ============================================================================
@@ -778,6 +1095,73 @@ export const ClienteApiRest = {
     Local.OperacionesTraslado.push(TrasladoConSitio);
     GuardarDatosRespaldoLocal(Local);
     return { Mensaje: 'Traslado registrado localmente' };
+  },
+
+  async EliminarTraslado(IdOperacion, IdArete, TrasladoObj) {
+    try {
+      let Url = '/api/v1/traslados/descartar';
+      let Metodo = 'POST';
+      if (IdOperacion) {
+        Url = `/api/v1/traslados/${encodeURIComponent(IdOperacion)}`;
+        Metodo = 'DELETE';
+      }
+      const Respuesta = await fetch(Url, {
+        method: Metodo,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ IdOperacion, IdArete, ...TrasladoObj }),
+      });
+      if (Respuesta.ok) return await Respuesta.json();
+    } catch (ErrorRed) {
+      console.warn('Contingencia en eliminacion de traslado:', ErrorRed);
+    }
+
+    const Local = ObtenerDatosRespaldoLocal();
+    if (Local.Bovinos) {
+      const Bovino = Local.Bovinos.find(B => B.IdArete === IdArete);
+      if (Bovino && Bovino.ListaTraslados) {
+        Bovino.ListaTraslados = Bovino.ListaTraslados.filter(T => {
+          if (IdOperacion && T.IdOperacion) return T.IdOperacion !== IdOperacion;
+          return !(T.Origen === TrasladoObj?.Origen && T.Destino === TrasladoObj?.Destino && T.FechaTraslado === TrasladoObj?.FechaTraslado);
+        });
+      }
+    }
+    if (Local.OperacionesTraslado) {
+      Local.OperacionesTraslado = Local.OperacionesTraslado.filter(T => {
+        if (IdOperacion && T.IdOperacion) return T.IdOperacion !== IdOperacion;
+        return !(T.IdArete === IdArete && T.Origen === TrasladoObj?.Origen && T.Destino === TrasladoObj?.Destino);
+      });
+    }
+    GuardarDatosRespaldoLocal(Local);
+    return { Mensaje: 'Traslado descartado localmente' };
+  },
+
+  async ActualizarTraslado(TrasladoActualizado) {
+    try {
+      const Respuesta = await fetch('/api/v1/traslados', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(TrasladoActualizado),
+      });
+      if (Respuesta.ok) return await Respuesta.json();
+    } catch (ErrorRed) {
+      console.warn('Contingencia en actualizacion de traslado:', ErrorRed);
+    }
+
+    const Local = ObtenerDatosRespaldoLocal();
+    if (Local.Bovinos) {
+      const Bovino = Local.Bovinos.find(B => B.IdArete === TrasladoActualizado.IdArete);
+      if (Bovino && Bovino.ListaTraslados) {
+        const Indice = Bovino.ListaTraslados.findIndex(T => 
+          (TrasladoActualizado.IdOperacion && T.IdOperacion === TrasladoActualizado.IdOperacion) ||
+          (T.Origen === TrasladoActualizado.OrigenAnterior && T.Destino === TrasladoActualizado.DestinoAnterior && T.FechaTraslado === TrasladoActualizado.FechaAnterior)
+        );
+        if (Indice !== -1) {
+          Bovino.ListaTraslados[Indice] = { ...Bovino.ListaTraslados[Indice], ...TrasladoActualizado };
+        }
+      }
+    }
+    GuardarDatosRespaldoLocal(Local);
+    return { Mensaje: 'Traslado actualizado localmente' };
   },
 
   async RegistrarTransaccionComercial(Transaccion) {
@@ -991,5 +1375,113 @@ export const ClienteApiRest = {
     } catch (ErrorLocal) {
       return { Mensaje: 'Error al eliminar raza localmente' };
     }
+  },
+
+  // ============================================================================
+  // INTEGRACION NATIVA POSTGRESQL (SERVIDORES CLOUD Y AUTOHOSPEDADOS)
+  // ============================================================================
+  async ObtenerConfiguracionPostgres() {
+    try {
+      const Res = await fetch('/api/v1/postgres/configuracion');
+      if (Res.ok) return await Res.json();
+    } catch (E) {
+      console.warn('Error al leer configuracion postgres:', E);
+    }
+    return {
+      ConnectionString: '',
+      Host: 'localhost',
+      Port: '5432',
+      User: 'postgres',
+      Password: '',
+      Database: 'agrobovino',
+      Ssl: true,
+    };
+  },
+
+  async GuardarConfiguracionPostgres(Configuracion) {
+    const Res = await fetch('/api/v1/postgres/configuracion', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Configuracion),
+    });
+    if (!Res.ok) {
+      const Err = await Res.json().catch(() => ({}));
+      throw new Error(Err.Mensaje || 'Error al guardar configuracion');
+    }
+    return await Res.json();
+  },
+
+  async ProbarConexionPostgres(Credenciales) {
+    const Res = await fetch('/api/v1/postgres/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Credenciales),
+    });
+    const Datos = await Res.json().catch(() => ({}));
+    if (!Res.ok || !Datos.Exito) {
+      throw new Error(Datos.Mensaje || 'Error al conectar con la base de datos PostgreSQL');
+    }
+    return Datos;
+  },
+
+  async ObtenerTablasPostgres(Credenciales) {
+    const Res = await fetch('/api/v1/postgres/tablas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Credenciales),
+    });
+    const Datos = await Res.json().catch(() => ({}));
+    if (!Res.ok || !Datos.Exito) {
+      throw new Error(Datos.Mensaje || 'Error al inspeccionar tablas en PostgreSQL');
+    }
+    return Datos;
+  },
+
+  async ObtenerEsquemaPostgres(Credenciales, AplicarEsquema = false) {
+    const Res = await fetch('/api/v1/postgres/esquema', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...Credenciales, AplicarEsquema }),
+    });
+    const Datos = await Res.json().catch(() => ({}));
+    if (!Res.ok || !Datos.Exito) {
+      throw new Error(Datos.Mensaje || 'Error al obtener o aplicar esquema DDL');
+    }
+    return Datos;
+  },
+
+  async SincronizarPostgres(Credenciales, Direccion = 'LocalHaciaPostgres') {
+    const Res = await fetch('/api/v1/postgres/sincronizar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...Credenciales, Direccion }),
+    });
+    const Datos = await Res.json().catch(() => ({}));
+    if (!Res.ok || !Datos.Exito) {
+      throw new Error(Datos.Mensaje || 'Error al sincronizar datos con PostgreSQL');
+    }
+    return Datos;
+  },
+
+  async GenerarRespaldoSqlPostgres() {
+    const Res = await fetch('/api/v1/postgres/respaldo-sql', { method: 'POST' });
+    const Datos = await Res.json().catch(() => ({}));
+    if (!Res.ok || !Datos.Exito) {
+      throw new Error(Datos.Mensaje || 'Error al generar script SQL de respaldo');
+    }
+    return Datos;
+  },
+
+  async RestaurarSqlPostgres(Credenciales, ScriptSql) {
+    const Res = await fetch('/api/v1/postgres/restaurar-sql', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...Credenciales, ScriptSql }),
+    });
+    const Datos = await Res.json().catch(() => ({}));
+    if (!Res.ok || !Datos.Exito) {
+      throw new Error(Datos.Mensaje || 'Error al ejecutar restauracion SQL en PostgreSQL');
+    }
+    return Datos;
   },
 };

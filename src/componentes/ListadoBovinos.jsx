@@ -1,23 +1,28 @@
-// AgroBovino - Listado de Hato Bovino (React en JavaScript)
-// Reglas: PascalCase estricto, sin guiones bajos, sin tildes, zero-pill discipline
-
 import React, { useState } from 'react';
-import { Search, Filter, Eye, Trash2, Tag, MapPin } from 'lucide-react';
+import { Search, Filter, Eye, Trash2, Tag, MapPin, FileSpreadsheet, Upload, Plus } from 'lucide-react';
+import { ServicioExcel } from '../servicios/ServicioExcel.js';
+import { ModalImportarExcel } from './ModalImportarExcel.jsx';
 
 export function ListadoBovinos({
   Bovinos = [],
   AlSeleccionarBovino,
   AlEliminarBovino,
   AlAbrirNuevoBovino,
+  SitiosDisponibles = [],
+  AlActualizarInventario,
 }) {
   const [TextoBusqueda, EstablecerTextoBusqueda] = useState('');
   const [FiltroSexo, EstablecerFiltroSexo] = useState('Todos');
   const [FiltroCondicion, EstablecerFiltroCondicion] = useState('Todos');
+  const [MostrarModalExcel, EstablecerMostrarModalExcel] = useState(false);
+  const [ExportandoExcel, EstablecerExportandoExcel] = useState(false);
 
   const BovinosFiltrados = Bovinos.filter(B => {
     const CoincideTexto =
       B.IdArete.toLowerCase().includes(TextoBusqueda.toLowerCase()) ||
       (B.NombreApodo && B.NombreApodo.toLowerCase().includes(TextoBusqueda.toLowerCase())) ||
+      (B.OrigenLugar && B.OrigenLugar.toLowerCase().includes(TextoBusqueda.toLowerCase())) ||
+      (B.OrigenTipo && B.OrigenTipo.toLowerCase().includes(TextoBusqueda.toLowerCase())) ||
       (B.ComposicionRaza?.RazaEspecifica && B.ComposicionRaza.RazaEspecifica.toLowerCase().includes(TextoBusqueda.toLowerCase()));
 
     const CoincideSexo = FiltroSexo === 'Todos' || B.DatosBiologicos?.Sexo === FiltroSexo;
@@ -98,6 +103,48 @@ export function ListadoBovinos({
               <option value="EnEsperaDeTraslado">En Traslado</option>
             </select>
           </div>
+
+          <div className="flex items-center gap-1.5 ml-auto">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  EstablecerExportandoExcel(true);
+                  ServicioExcel.ExportarDatosExcel({
+                    Bovinos: BovinosFiltrados,
+                    NombreSitio: 'Inventario_Filtrado',
+                  });
+                } finally {
+                  EstablecerExportandoExcel(false);
+                }
+              }}
+              disabled={ExportandoExcel}
+              className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+              title="Descargar este listado en archivo Excel"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{ExportandoExcel ? 'Exportando...' : 'Exportar Excel'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => EstablecerMostrarModalExcel(true)}
+              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Cargar ejemplares desde archivo Excel"
+            >
+              <Upload className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Importar Excel</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={AlAbrirNuevoBovino}
+              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Nuevo</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -129,16 +176,20 @@ export function ListadoBovinos({
                   <th className="py-2.5 px-3 text-right">Acciones</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {BovinosFiltrados.map(Bovino => {
+              <tbody className="divide-y divide-slate-200">
+                {BovinosFiltrados.map((Bovino, Indice) => {
                   const EsEnfermo = Bovino.EstadoSalud?.CondicionMedica === 'Enfermo';
                   const EsMuerto = Bovino.EstadoSalud?.CondicionActual === 'Muerto';
                   const EsVendido = Bovino.EstadoSalud?.CondicionActual === 'Vendido';
+                  const EsFilaAzul = Indice % 2 === 1;
 
                   return (
                     <tr
                       key={Bovino.IdArete}
-                      className="hover:bg-slate-50/80 transition-colors group cursor-pointer"
+                      style={{ backgroundColor: EsFilaAzul ? '#b3e5fc' : '#FFFFFF' }}
+                      className={`transition-colors group cursor-pointer ${
+                        EsFilaAzul ? 'hover:bg-[#9fe3fb]' : 'hover:bg-slate-50'
+                      }`}
                       onClick={() => AlSeleccionarBovino(Bovino)}
                     >
                       {/* Arete e Identificador */}
@@ -147,7 +198,7 @@ export function ListadoBovinos({
                           <span className="font-mono font-bold text-slate-900 tabular-nums">
                             {Bovino.IdArete}
                           </span>
-                          <span className="text-[11px] text-slate-500">
+                          <span className={`text-[11px] ${EsFilaAzul ? 'text-slate-700 font-medium' : 'text-slate-500'}`}>
                             {Bovino.NombreApodo || 'Sin apodo'}
                           </span>
                         </div>
@@ -155,13 +206,13 @@ export function ListadoBovinos({
 
                       {/* Datos Biologicos (Zero-Pill) */}
                       <td className="py-2.5 px-3">
-                        <div className="flex flex-col text-[11px] text-slate-600">
-                          <div className="flex items-center gap-1 font-medium text-slate-800">
+                        <div className="flex flex-col text-[11px] text-slate-700">
+                          <div className="flex items-center gap-1 font-semibold text-slate-900">
                             <span>{Bovino.DatosBiologicos?.Sexo}</span>
-                            <span aria-hidden="true" className="text-slate-400">·</span>
+                            <span aria-hidden="true" className={EsFilaAzul ? 'text-slate-600' : 'text-slate-400'}>·</span>
                             <span>{Bovino.DatosBiologicos?.EtapaEtaria}</span>
                           </div>
-                          <span className="text-slate-400 text-[10px]">
+                          <span className={`text-[10px] ${EsFilaAzul ? 'text-slate-700' : 'text-slate-500'}`}>
                             Nac: {Bovino.DatosBiologicos?.FechaNacimiento}
                           </span>
                         </div>
@@ -170,11 +221,11 @@ export function ListadoBovinos({
                       {/* Composicion Raza */}
                       <td className="py-2.5 px-3">
                         <div className="flex flex-col text-[11px]">
-                          <span className="font-medium text-slate-800">
+                          <span className="font-semibold text-slate-900">
                             {Bovino.ComposicionRaza?.EsMestizo ? 'Mestizo' : Bovino.ComposicionRaza?.RazaEspecifica}
                           </span>
                           {Bovino.ComposicionRaza?.EsMestizo && (
-                            <span className="text-[10px] text-slate-500">
+                            <span className={`text-[10px] ${EsFilaAzul ? 'text-slate-700' : 'text-slate-500'}`}>
                               {Object.entries(Bovino.ComposicionRaza?.PorcentajesMestizaje || {})
                                 .map(([R, P]) => `${P}% ${R}`)
                                 .join(' / ')}
@@ -186,12 +237,17 @@ export function ListadoBovinos({
                       {/* Ubicacion y Peso */}
                       <td className="py-2.5 px-3">
                         <div className="flex flex-col text-[11px]">
-                          <span className="flex items-center gap-1 text-slate-700">
-                            <MapPin className="w-3 h-3 text-slate-400" />
+                          <span className="flex items-center gap-1 font-medium text-slate-800">
+                            <MapPin className={`w-3 h-3 ${EsFilaAzul ? 'text-slate-600' : 'text-slate-400'}`} />
                             {Bovino.UbicacionCorral}
                           </span>
-                          <span className="font-mono text-slate-500 tabular-nums text-[10px]">
+                          <span className="font-mono text-slate-700 font-semibold tabular-nums text-[10px]">
                             {Bovino.PesoActualKilogramos} kg
+                          </span>
+                          <span className={`text-[10px] font-medium truncate max-w-[140px] ${
+                            Bovino.OrigenTipo === 'NacidoEnFinca' ? 'text-emerald-800' : 'text-blue-800'
+                          }`} title={Bovino.OrigenLugar || 'Finca Matriz'}>
+                            {Bovino.OrigenTipo === 'NacidoEnFinca' ? 'Nacido en finca' : (Bovino.OrigenLugar || 'Comprado')}
                           </span>
                         </div>
                       </td>
@@ -202,18 +258,18 @@ export function ListadoBovinos({
                           <span
                             className={`font-semibold ${
                               EsMuerto
-                                ? 'text-rose-700'
+                                ? 'text-rose-800'
                                 : EsVendido
-                                ? 'text-slate-500'
+                                ? 'text-slate-700'
                                 : EsEnfermo
-                                ? 'text-amber-700'
-                                : 'text-emerald-700'
+                                ? 'text-amber-800'
+                                : 'text-emerald-800'
                             }`}
                           >
                             {Bovino.EstadoSalud?.CondicionActual}
                             {EsEnfermo && ` (${Bovino.EstadoSalud?.TipoEnfermedad})`}
                           </span>
-                          <span className="text-[10px] text-slate-400">
+                          <span className={`text-[10px] ${EsFilaAzul ? 'text-slate-700 font-medium' : 'text-slate-500'}`}>
                             Fisico: BCS {Bovino.EstadoSalud?.CondicionFisica}/5
                           </span>
                         </div>
@@ -264,6 +320,18 @@ export function ListadoBovinos({
           </div>
         )}
       </div>
+
+      {/* Modal de Importacion de Bovinos desde Excel */}
+      {MostrarModalExcel && (
+        <ModalImportarExcel
+          AlCerrar={() => EstablecerMostrarModalExcel(false)}
+          AlCompletarImportacion={() => {
+            EstablecerMostrarModalExcel(false);
+            if (AlActualizarInventario) AlActualizarInventario();
+          }}
+          SitiosDisponibles={SitiosDisponibles}
+        />
+      )}
     </div>
   );
 }

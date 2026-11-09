@@ -1,6 +1,14 @@
 @import "tailwindcss";
 
 @layer base {
+  /* Escala dinamica en tiempo real al redimensionar la ventana:
+     - Al reducir la ventana a dimensiones compactas, los textos y componentes se reducen proporcionalmente
+     - Evita cortes de texto, solapamientos y desbordamientos en pantallas o ventanas pequeñas
+  */
+  html {
+    font-size: clamp(11.5px, 0.65rem + 0.38vw, 16px);
+  }
+
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   }

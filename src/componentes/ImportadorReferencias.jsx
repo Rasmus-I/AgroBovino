@@ -2,14 +2,18 @@
 // Reglas de Codificacion NASA: PascalCase estricto, sin guiones bajos, sin tildes, espanol tecnico
 
 import React, { useState, useEffect } from 'react';
-import { FileText, Upload, Check, AlertCircle, Copy, Terminal, Database, Cloud, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { FileText, Upload, Check, AlertCircle, Copy, Terminal, Database, Cloud, RefreshCw, CheckCircle2, FileSpreadsheet, Download } from 'lucide-react';
 import { PuenteElectron } from '../servicios/PuenteElectron.js';
 import { ClienteApiRest } from '../servicios/ClienteApiRest.js';
+import { ServicioExcel } from '../servicios/ServicioExcel.js';
+import { ModalImportarExcel } from './ModalImportarExcel.jsx';
 
-export function ImportadorReferencias({ AlCargarBovinosNuevos }) {
+export function ImportadorReferencias({ AlCargarBovinosNuevos, Bovinos = [], SitiosDisponibles = [] }) {
   const [TextoPegado, EstablecerTextoPegado] = useState('');
   const [MensajeEstado, EstablecerMensajeEstado] = useState(null);
   const [EsError, EstablecerEsError] = useState(false);
+  const [MostrarModalExcel, EstablecerMostrarModalExcel] = useState(false);
+  const [ExportandoExcel, EstablecerExportandoExcel] = useState(false);
   const EsElectron = PuenteElectron.EsEntornoElectron();
 
   // Estados de Integracion con Supabase
@@ -373,6 +377,76 @@ CREATE INDEX IF NOT EXISTS IndiceConsumosSitio ON ConsumosAlimentacion(IdSitio);
         </div>
       </div>
 
+      {/* 1.5. GESTION DE ARCHIVOS MICROSOFT EXCEL (.XLSX) */}
+      <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-3 gap-2">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
+              <FileSpreadsheet className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 uppercase">
+                Intercambio de Datos con Microsoft Excel (.xlsx)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Importacion y exportacion de censos ganaderos, historiales y metricas oficiales
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  ServicioExcel.DescargarPlantillaExcel();
+                } catch (Err) {
+                  EstablecerMensajeEstado(Err.message);
+                  EstablecerEsError(true);
+                }
+              }}
+              className="px-3 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Plantilla Modelo (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  EstablecerExportandoExcel(true);
+                  ServicioExcel.ExportarDatosExcel({
+                    Bovinos,
+                    NombreSitio: 'Respaldo_Completo_Excel',
+                  });
+                } finally {
+                  EstablecerExportandoExcel(false);
+                }
+              }}
+              disabled={ExportandoExcel}
+              className="px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white rounded-lg flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{ExportandoExcel ? 'Exportando...' : 'Exportar Censo (.xlsx)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => EstablecerMostrarModalExcel(true)}
+              className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Importar desde Excel</span>
+            </button>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-600 leading-relaxed">
+          Permite cargar planillas de campo completas creadas en Excel o exportar el inventario total con todas sus hojas relacionales (Censo Bovino, Historial de Pesos, Alertas Sanitarias y Resumen Ejecutivo).
+        </p>
+      </div>
+
       {/* 2. IMPORTADOR DE ARCHIVOS DE REFERENCIA */}
       <div className="bg-white p-5 rounded border border-slate-300 shadow-sm space-y-4">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
@@ -459,6 +533,18 @@ CREATE INDEX IF NOT EXISTS IndiceConsumosSitio ON ConsumosAlimentacion(IdSitio);
           <li>/backend/Servidor.py (API REST en FastAPI)</li>
         </ul>
       </div>
+
+      {/* Modal de Importacion de Bovinos desde Excel */}
+      {MostrarModalExcel && (
+        <ModalImportarExcel
+          AlCerrar={() => EstablecerMostrarModalExcel(false)}
+          AlCompletarImportacion={(BovinosImportados) => {
+            EstablecerMostrarModalExcel(false);
+            if (AlCargarBovinosNuevos) AlCargarBovinosNuevos(BovinosImportados);
+          }}
+          SitiosDisponibles={SitiosDisponibles}
+        />
+      )}
     </div>
   );
 }

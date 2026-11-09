@@ -2,8 +2,9 @@
 // Reglas: PascalCase estricto, sin guiones bajos, sin tildes, apego estricto al PDF
 
 import React, { useState } from 'react';
-import { X, Calendar, MapPin, Scale, HeartPulse, ArrowRightLeft, DollarSign, Plus, Edit3, Check, RotateCcw } from 'lucide-react';
+import { X, Calendar, MapPin, Scale, HeartPulse, ArrowRightLeft, DollarSign, Plus, Edit3, Check, RotateCcw, Compass, Coins, Building } from 'lucide-react';
 import { SelectorComposicionRaza } from './SelectorComposicionRaza.jsx';
+import { FormatearMoneda } from '../servicios/ClienteApiRest.js';
 
 export function ExpedienteBovino({
   Bovino,
@@ -124,12 +125,17 @@ export function ExpedienteBovino({
               <h2 className="text-sm font-bold text-white">
                 {Bovino.NombreApodo ? Bovino.NombreApodo : 'Ejemplar sin Apodo'}
               </h2>
-              <div className="flex items-center gap-2 text-slate-400 text-[11px]">
+              <div className="flex items-center gap-2 text-slate-400 text-[11px] flex-wrap">
                 <span>{Bovino.DatosBiologicos?.Sexo}</span>
                 <span aria-hidden="true">·</span>
                 <span>{Bovino.DatosBiologicos?.EtapaEtaria}</span>
                 <span aria-hidden="true">·</span>
                 <span>{Bovino.ComposicionRaza?.EsMestizo ? 'Mestizo' : Bovino.ComposicionRaza?.RazaEspecifica}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  {Bovino.OrigenTipo === 'NacidoEnFinca' ? 'Nacido en Finca' : `Origen: ${Bovino.OrigenLugar || 'Compra externa'}`}
+                </span>
               </div>
             </div>
           </div>
@@ -147,7 +153,7 @@ export function ExpedienteBovino({
           <div className="border border-slate-200 rounded p-4 bg-slate-50/50">
             <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-3 flex items-center gap-1.5">
               <Calendar className="w-4 h-4 text-emerald-600" />
-              Identificador y Datos Biológicos
+              1. Identificador y Datos Biologicos
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div>
@@ -184,12 +190,64 @@ export function ExpedienteBovino({
             </div>
           </div>
 
+          {/* Seccion: Procedencia, Origen y Ubicacion Geografica */}
+          <div className="border border-emerald-200 rounded p-4 bg-emerald-50/40">
+            <h3 className="font-bold text-emerald-950 uppercase tracking-wider text-[11px] mb-3 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Compass className="w-4 h-4 text-emerald-700" />
+                Procedencia Geográfica y Ubicación en Finca
+              </span>
+              <span className="text-[10px] font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded">
+                Trazabilidad Oficial
+              </span>
+            </h3>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div>
+                <span className="text-slate-500 text-[11px]">Tipo de Origen:</span>
+                <p className="font-semibold text-slate-900">
+                  {Bovino.OrigenTipo === 'NacidoEnFinca' ? 'Nacido en Finca (Hato Propio)' : 
+                   Bovino.OrigenTipo === 'Comprado' ? 'Comprado a Productor' :
+                   Bovino.OrigenTipo === 'FeriaGanadera' ? 'Subasta / Feria Ganadera' :
+                   Bovino.OrigenTipo === 'TrasladoExterno' ? 'Traslado Externo' : (Bovino.OrigenTipo || 'Hato Local')}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-500 text-[11px]">Lugar / Finca de Procedencia:</span>
+                <p className="font-semibold text-emerald-900">{Bovino.OrigenLugar || 'Finca Matriz'}</p>
+              </div>
+              <div>
+                <span className="text-slate-500 text-[11px]">Fecha de Ingreso / Origen:</span>
+                <p className="font-mono text-slate-900 tabular-nums">
+                  {Bovino.FechaIngresoOProcedencia || Bovino.FechaRegistro || 'No especificada'}
+                </p>
+              </div>
+              <div>
+                <span className="text-slate-500 text-[11px]">Costo de Adquisición:</span>
+                <p className="font-mono font-bold text-slate-900 tabular-nums">
+                  {Number(Bovino.CostoCompraLempiras) > 0 
+                    ? FormatearMoneda(Bovino.CostoCompraLempiras, 'L')
+                    : 'Nacimiento en hato (L 0.00)'}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-3 pt-3 border-t border-emerald-200/60 flex items-center justify-between text-[11px] flex-wrap gap-2">
+              <div className="flex items-center gap-2 text-slate-700">
+                <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Ubicación actual: <strong>{Bovino.UbicacionCorral || 'Potrero 1'}</strong></span>
+                <span className="text-slate-400">·</span>
+                <span>Predio: <strong>{Bovino.IdSitio || 'SITIO-01'}</strong></span>
+              </div>
+              <span className="text-emerald-800 font-medium">Registrado el {Bovino.FechaRegistro}</span>
+            </div>
+          </div>
+
           {/* Seccion 2: Composicion Genetica (Raza) */}
           <div className="border border-slate-200 rounded p-4 bg-slate-50/50 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <Scale className="w-4 h-4 text-emerald-600" />
-                Composición Genética y Linaje
+                2. Composicion Genetica y Linaje
               </h3>
               {!ModoEdicionRaza ? (
                 <button
@@ -287,7 +345,7 @@ export function ExpedienteBovino({
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <HeartPulse className="w-4 h-4 text-rose-600" />
-                Estado de Salud y Reproducción
+                3. Estado de Salud y Reproduccion
               </h3>
               <button
                 onClick={() => EstablecerModoEdicionSalud(!ModoEdicionSalud)}
@@ -391,7 +449,7 @@ export function ExpedienteBovino({
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                 <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
-                Traslados y Operaciones Comerciales
+                4. Traslados y Operaciones Comerciales
               </h3>
               <div className="flex items-center gap-2">
                 <button

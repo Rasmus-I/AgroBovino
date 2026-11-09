@@ -268,7 +268,8 @@ export function VistaComposicionRaza({ Bovinos = [], AlSeleccionarBovino }) {
           </div>
         </div>
 
-        <table className="w-full text-left border-collapse text-xs">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-semibold">
               <th className="py-2.5 px-3">Arete</th>
@@ -279,12 +280,16 @@ export function VistaComposicionRaza({ Bovinos = [], AlSeleccionarBovino }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {BovinosFiltrados.map(Bovino => {
+            {BovinosFiltrados.map((Bovino, Indice) => {
               const EsMestizo = Boolean(Bovino.ComposicionRaza?.EsMestizo);
               const Desglose = Bovino.ComposicionRaza?.PorcentajesMestizaje || {};
 
               return (
-                <tr key={Bovino.IdArete} className="hover:bg-slate-50 transition-colors">
+                <tr 
+                  key={Bovino.IdArete} 
+                  style={{ backgroundColor: Indice % 2 === 0 ? '#FFFFFF' : '#b3e5fc' }}
+                  className="hover:opacity-95 transition-opacity"
+                >
                   <td className="py-2.5 px-3 font-mono font-bold text-slate-900 tabular-nums">
                     {Bovino.IdArete}
                   </td>
@@ -365,6 +370,7 @@ export function VistaComposicionRaza({ Bovinos = [], AlSeleccionarBovino }) {
             })}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* ================= MODAL DE CATALOGO COMPLETO DE RAZAS ================= */}

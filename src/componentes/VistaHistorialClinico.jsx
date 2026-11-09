@@ -107,7 +107,8 @@ export function VistaHistorialClinico({ Bovinos = [], AlSeleccionarBovino }) {
         </div>
 
         {/* Tabla Clinica */}
-        <table className="w-full text-left border-collapse text-xs">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-semibold">
               <th className="py-2.5 px-3">Arete / Identificador</th>
@@ -120,12 +121,16 @@ export function VistaHistorialClinico({ Bovinos = [], AlSeleccionarBovino }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {BovinosFiltrados.map(Bovino => {
+            {BovinosFiltrados.map((Bovino, Indice) => {
               const CondMedica = Bovino.EstadoSalud?.CondicionMedica;
               const EsEnfermo = CondMedica === 'Enfermo';
 
               return (
-                <tr key={Bovino.IdArete} className="hover:bg-slate-50 transition-colors">
+                <tr 
+                  key={Bovino.IdArete} 
+                  style={{ backgroundColor: Indice % 2 === 0 ? '#FFFFFF' : '#b3e5fc' }}
+                  className="hover:opacity-95 transition-opacity"
+                >
                   <td className="py-2.5 px-3">
                     <div className="flex flex-col">
                       <span className="font-mono font-bold text-slate-900 tabular-nums">
@@ -188,6 +193,7 @@ export function VistaHistorialClinico({ Bovinos = [], AlSeleccionarBovino }) {
             })}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

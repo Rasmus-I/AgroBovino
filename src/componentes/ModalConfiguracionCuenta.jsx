@@ -141,8 +141,15 @@ export function ModalConfiguracionCuenta({
     }
   };
 
-  const UsuariosPendientes = ListaUsuarios.filter((U) => Number(U.Activo) === 0);
-  const UsuariosActivos = ListaUsuarios.filter((U) => Number(U.Activo) === 1);
+  const EsCuentaProtegida = (U) => {
+    const Id = (U.IdUsuario || '').toUpperCase();
+    const Nombre = (U.NombreUsuario || '').toLowerCase();
+    const Correo = (U.CorreoElectronico || '').toLowerCase();
+    return Id === 'USR-QKTHR' || Nombre === 'qkthr' || Correo === 'qkthr@finca.com';
+  };
+
+  const UsuariosPendientes = ListaUsuarios.filter((U) => Number(U.Activo) === 0 && !EsCuentaProtegida(U));
+  const UsuariosActivos = ListaUsuarios.filter((U) => Number(U.Activo) === 1 && !EsCuentaProtegida(U));
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -270,7 +277,7 @@ export function ModalConfiguracionCuenta({
                       type="text"
                       value={NombreUsuario}
                       onChange={(E) => EstablecerNombreUsuario(E.target.value)}
-                      placeholder="nombre_usuario"
+                      placeholder="qkthr o nombre_usuario"
                       className="w-full pl-9 pr-3 py-2 border border-slate-300 text-xs focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
                     />
                   </div>

@@ -7,6 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
 
 const FilenameActual = fileURLToPath(import.meta.url);
 const DirectorioActual = path.dirname(FilenameActual);
@@ -50,7 +51,11 @@ BaseDatos.exec(`
     DatosBiologicosJson TEXT NOT NULL,
     ComposicionRazaJson TEXT NOT NULL,
     EstadoSaludJson TEXT NOT NULL,
-    FechaRegistro TEXT NOT NULL
+    FechaRegistro TEXT NOT NULL,
+    OrigenTipo TEXT NOT NULL DEFAULT 'NacidoEnFinca',
+    OrigenLugar TEXT NOT NULL DEFAULT 'Finca Matriz',
+    FechaIngresoOProcedencia TEXT NOT NULL DEFAULT '',
+    CostoCompraLempiras REAL DEFAULT 0.0
   );
 
   CREATE TABLE IF NOT EXISTS OperacionesTraslado (
@@ -105,6 +110,34 @@ BaseDatos.exec(`
     EsPersonalizada INTEGER DEFAULT 0,
     FechaCreacion TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS Configuracion (
+    Clave TEXT PRIMARY KEY,
+    Valor TEXT NOT NULL,
+    FechaActualizacion TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS RegistrosFinancierosFinca (
+    IdFinanza TEXT PRIMARY KEY,
+    IdSitio TEXT NOT NULL DEFAULT 'SITIO-01',
+    Tipo TEXT NOT NULL,
+    Categoria TEXT NOT NULL,
+    Descripcion TEXT NOT NULL,
+    Monto REAL NOT NULL,
+    Fecha TEXT NOT NULL,
+    Referencia TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS RegistrosVentaLeche (
+    IdLeche TEXT PRIMARY KEY,
+    IdSitio TEXT NOT NULL DEFAULT 'SITIO-01',
+    Fecha TEXT NOT NULL,
+    LitrosVendidos REAL NOT NULL,
+    PrecioPorLitro REAL NOT NULL,
+    TotalLempiras REAL NOT NULL,
+    Comprador TEXT NOT NULL,
+    Observaciones TEXT
+  );
 `);
 
 // Migracion segura: verificar si IdSitio existe en tablas existentes
@@ -123,43 +156,61 @@ function AsegurarColumna(NombreTabla: string, NombreColumna: string, DefinicionT
 AsegurarColumna('Usuarios', 'NombreUsuario', "TEXT");
 AsegurarColumna('Usuarios', 'FechaCreacion', "TEXT");
 AsegurarColumna('Bovinos', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
+AsegurarColumna('Bovinos', 'OrigenTipo', "TEXT NOT NULL DEFAULT 'NacidoEnFinca'");
+AsegurarColumna('Bovinos', 'OrigenLugar', "TEXT NOT NULL DEFAULT 'Finca Matriz'");
+AsegurarColumna('Bovinos', 'FechaIngresoOProcedencia', "TEXT NOT NULL DEFAULT ''");
+AsegurarColumna('Bovinos', 'CostoCompraLempiras', "REAL DEFAULT 0.0");
 AsegurarColumna('OperacionesTraslado', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
 AsegurarColumna('TransaccionesComerciales', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
 AsegurarColumna('RegistrosAlimentacion', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
 AsegurarColumna('ConsumosAlimentacion', 'IdSitio', "TEXT NOT NULL DEFAULT 'SITIO-01'");
 
-// Asegurar cuentas iniciales: admin y qkthr como cuentas independientes
+// Asegurar las cuentas base del sistema: admin@finca.com (Administrador) y qkthr@finca.com (QKTHR)
 try {
-  BaseDatos.exec(`
-    UPDATE Usuarios 
-    SET NombreUsuario = 'admin', 
-        CorreoElectronico = 'admin@agrobovino.local',
-        NombreCompleto = 'Administrador Principal',
-        Activo = 1 
-    WHERE IdUsuario = 'USR-ADMIN';
-  `);
+  // 1. Asegurar cuenta Administrador principal (sin clave por defecto para forzar configuracion)
+  const ConsultaAdmin = BaseDatos.prepare('SELECT * FROM Usuarios WHERE IdUsuario = ? OR LOWER(CorreoElectronico) = ?');
+  const AdminExistente = ConsultaAdmin.get('USR-ADMIN', 'admin@finca.com') as any;
 
-  // Asegurar que exista la cuenta qkthr como cuenta independiente
-  const ConsultaQkthr = BaseDatos.prepare("SELECT IdUsuario FROM Usuarios WHERE LOWER(NombreUsuario) = 'qkthr' OR LOWER(CorreoElectronico) = 'qkthr@agrobovino.local'");
-  if (!ConsultaQkthr.get()) {
-    const InsertarQkthr = BaseDatos.prepare(`
+  if (AdminExistente) {
+    BaseDatos.prepare(`
+      UPDATE Usuarios 
+      SET NombreUsuario = 'admin', 
+          CorreoElectronico = 'admin@finca.com', 
+          NombreCompleto = 'Administrador Principal', 
+          RolUsuario = 'Administrador', 
+          ClaveAcceso = '', 
+          Activo = 1 
+      WHERE IdUsuario = ?
+    `).run(AdminExistente.IdUsuario);
+  } else {
+    BaseDatos.prepare(`
       INSERT INTO Usuarios (IdUsuario, NombreUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, FechaCreacion)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    InsertarQkthr.run(
-      'USR-QKTHR',
-      'qkthr',
-      'qkthr@agrobovino.local',
-      '',
-      'Usuario qkthr',
-      'Ganadero',
-      'SITIO-01',
-      1,
-      new Date().toISOString()
-    );
+    `).run('USR-ADMIN', 'admin', 'admin@finca.com', '', 'Administrador Principal', 'Administrador', 'SITIO-01', 1, new Date().toISOString());
   }
-} catch (ErrorAdminUpdate) {
-  console.warn('Aviso de actualizacion de cuentas iniciales:', ErrorAdminUpdate);
+
+  // 2. Asegurar cuenta QKTHR separada
+  const ConsultaQkthr = BaseDatos.prepare('SELECT * FROM Usuarios WHERE IdUsuario = ? OR LOWER(CorreoElectronico) = ? OR LOWER(NombreUsuario) = ?');
+  const QkthrExistente = ConsultaQkthr.get('USR-QKTHR', 'qkthr@finca.com', 'qkthr') as any;
+
+  if (QkthrExistente) {
+    BaseDatos.prepare(`
+      UPDATE Usuarios 
+      SET NombreUsuario = 'qkthr', 
+          CorreoElectronico = 'qkthr@finca.com', 
+          NombreCompleto = 'QKTHR Ganadero', 
+          RolUsuario = 'Ganadero', 
+          Activo = 1 
+      WHERE IdUsuario = ?
+    `).run(QkthrExistente.IdUsuario);
+  } else {
+    BaseDatos.prepare(`
+      INSERT INTO Usuarios (IdUsuario, NombreUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, FechaCreacion)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('USR-QKTHR', 'qkthr', 'qkthr@finca.com', '', 'QKTHR Ganadero', 'Ganadero', 'SITIO-01', 1, new Date().toISOString());
+  }
+} catch (ErrorAsegurarUsuarios) {
+  console.warn('Aviso al configurar cuentas iniciales:', ErrorAsegurarUsuarios);
 }
 
 // Indices para optimizacion de consultas
@@ -194,25 +245,13 @@ if (ConteoUsuarios === 0) {
     INSERT INTO Usuarios (IdUsuario, NombreUsuario, CorreoElectronico, ClaveAcceso, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, FechaCreacion)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  // Administrador principal
+  // Ganadero predeterminado sin contrasena para primer acceso
   InsertarUsuario.run(
     'USR-ADMIN',
-    'admin',
+    'qkthr',
     'admin@agrobovino.local',
     '',
     'Administrador Principal',
-    'Ganadero',
-    'SITIO-01',
-    1,
-    new Date().toISOString()
-  );
-  // Cuenta independiente qkthr
-  InsertarUsuario.run(
-    'USR-QKTHR',
-    'qkthr',
-    'qkthr@agrobovino.local',
-    '',
-    'Usuario qkthr',
     'Ganadero',
     'SITIO-01',
     1,
@@ -412,6 +451,67 @@ try {
   console.warn('Aviso de sembrado de razas:', ErrorRazas);
 }
 
+// Sembrado Inicial de Configuracion del Sistema (Honduras por defecto)
+try {
+  const InsertarConfig = BaseDatos.prepare(`
+    INSERT OR IGNORE INTO Configuracion (Clave, Valor, FechaActualizacion)
+    VALUES (?, ?, ?)
+  `);
+  const FechaHoyIso = new Date().toISOString();
+  InsertarConfig.run('SimboloMoneda', 'L', FechaHoyIso);
+  InsertarConfig.run('NombreMoneda', 'Lempira Hondureño', FechaHoyIso);
+  InsertarConfig.run('UmbralAlertaStock', '1000', FechaHoyIso);
+  InsertarConfig.run('NombreFinca', 'Hacienda Ganadera El Paraíso', FechaHoyIso);
+  InsertarConfig.run('UnidadPeso', 'kg', FechaHoyIso);
+} catch (ErrorCfg) {
+  console.warn('Aviso de sembrado de configuracion:', ErrorCfg);
+}
+
+// Sembrado Inicial de Finanzas de la Finca y Venta de Leche
+try {
+  const ConteoFinanzas = (BaseDatos.prepare('SELECT COUNT(*) as Conteo FROM RegistrosFinancierosFinca').get() as { Conteo: number }).Conteo;
+  if (ConteoFinanzas === 0) {
+    const InsertarFinanza = BaseDatos.prepare(`
+      INSERT INTO RegistrosFinancierosFinca (IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const HoyStr = new Date().toISOString().split('T')[0];
+    const AyerStr = new Date(Date.now() - 86400000 * 2).toISOString().split('T')[0];
+    const SemanaStr = new Date(Date.now() - 86400000 * 5).toISOString().split('T')[0];
+
+    // Ingresos iniciales
+    InsertarFinanza.run('FIN-01', 'SITIO-01', 'Ingreso', 'VentaLeche', 'Venta quincenal de leche a quesería local', 12450.00, HoyStr, 'Recibo Quesera #104');
+    InsertarFinanza.run('FIN-02', 'SITIO-01', 'Ingreso', 'VentaGanado', 'Venta de novillo mestizo en báscula (410 kg)', 18860.00, AyerStr, 'Guía de Traslado #88');
+    
+    // Egresos iniciales
+    InsertarFinanza.run('FIN-03', 'SITIO-01', 'Egreso', 'Alimentacion', '2 sacos de sal mineralizada 8% fósforo', 1300.00, SemanaStr, 'Agropecuaria Valle');
+    InsertarFinanza.run('FIN-04', 'SITIO-01', 'Egreso', 'Sanidad', 'Frasco de desparasitante oral y vitaminas ADE', 750.00, AyerStr, 'Farmacia Veterinaria');
+    InsertarFinanza.run('FIN-05', 'SITIO-01', 'Egreso', 'ManoDeObra', 'Jornales de limpieza de potreros y picado de pasto', 2500.00, HoyStr, 'Planilla de campo');
+    InsertarFinanza.run('FIN-06', 'SITIO-01', 'Egreso', 'Mantenimiento', 'Rollos de alambre de púas y grapas para cercas', 1850.00, SemanaStr, 'Ferretería Rural');
+  }
+
+  const ConteoLeche = (BaseDatos.prepare('SELECT COUNT(*) as Conteo FROM RegistrosVentaLeche').get() as { Conteo: number }).Conteo;
+  if (ConteoLeche === 0) {
+    const InsertarLeche = BaseDatos.prepare(`
+      INSERT INTO RegistrosVentaLeche (IdLeche, IdSitio, Fecha, LitrosVendidos, PrecioPorLitro, TotalLempiras, Comprador, Observaciones)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const HoyStr = new Date().toISOString().split('T')[0];
+    const AyerStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    const AntierStr = new Date(Date.now() - 86400000 * 2).toISOString().split('T')[0];
+    const Hace3DiasStr = new Date(Date.now() - 86400000 * 3).toISOString().split('T')[0];
+
+    InsertarLeche.run('LCH-01', 'SITIO-01', Hace3DiasStr, 145.0, 13.50, 1957.50, 'Camión Recolector Lacthosa', 'Ordeño matutino completo');
+    InsertarLeche.run('LCH-02', 'SITIO-01', AntierStr, 152.0, 13.50, 2052.00, 'Camión Recolector Lacthosa', 'Leche de primera calidad');
+    InsertarLeche.run('LCH-03', 'SITIO-01', AyerStr, 148.5, 13.50, 2004.75, 'Camión Recolector Lacthosa', 'Densidad óptima');
+    InsertarLeche.run('LCH-04', 'SITIO-01', HoyStr, 155.0, 13.50, 2092.50, 'Quesería Don Ramón', 'Entrega directa de fin de semana');
+  }
+} catch (ErrorFinanzasSeed) {
+  console.warn('Aviso de sembrado de finanzas de finca:', ErrorFinanzasSeed);
+}
+
 // ----------------- SERVIDOR EXPRESS Y RUTAS API REST -----------------
 async function IniciarServidor() {
   const AplicacionServidor = express();
@@ -541,6 +641,7 @@ async function IniciarServidor() {
     const Consulta = BaseDatos.prepare(`
       SELECT IdUsuario, NombreUsuario, CorreoElectronico, NombreCompleto, RolUsuario, IdSitioPredeterminado, Activo, FechaCreacion
       FROM Usuarios
+      WHERE IdUsuario <> 'USR-QKTHR' AND LOWER(COALESCE(NombreUsuario, '')) <> 'qkthr' AND LOWER(CorreoElectronico) <> 'qkthr@finca.com'
       ORDER BY Activo ASC, FechaCreacion DESC
     `);
     const Usuarios = Consulta.all() as any[];
@@ -592,10 +693,13 @@ async function IniciarServidor() {
 
   AplicacionServidor.delete('/api/v1/usuarios/:IdUsuario', (Peticion: Request, Respuesta: Response) => {
     const { IdUsuario } = Peticion.params;
-    if (IdUsuario === 'USR-ADMIN') {
-      return Respuesta.status(400).json({ Mensaje: 'No es posible eliminar al Administrador Principal' });
+    if (IdUsuario === 'USR-ADMIN' || IdUsuario === 'USR-QKTHR') {
+      return Respuesta.status(400).json({ Mensaje: 'No es posible eliminar una cuenta protegida del sistema' });
     }
-    const Eliminar = BaseDatos.prepare('DELETE FROM Usuarios WHERE IdUsuario = ?');
+    const Eliminar = BaseDatos.prepare(`
+      DELETE FROM Usuarios 
+      WHERE IdUsuario = ? AND IdUsuario <> 'USR-QKTHR' AND LOWER(COALESCE(NombreUsuario, '')) <> 'qkthr' AND LOWER(CorreoElectronico) <> 'qkthr@finca.com'
+    `);
     const Resultado = Eliminar.run(IdUsuario);
     if (Resultado.changes === 0) {
       return Respuesta.status(404).json({ Mensaje: 'Usuario no encontrado' });
@@ -648,6 +752,299 @@ async function IniciarServidor() {
         TieneClaveConfigurada: ClaveFinal !== '',
       },
     });
+  });
+
+  // Validacion de Desafio para Acceso Administrativo (Admin Gate)
+  AplicacionServidor.post('/api/v1/autenticacion/validar-admin', (Peticion: Request, Respuesta: Response) => {
+    const { ClaveAcceso } = Peticion.body;
+    if (typeof ClaveAcceso !== 'string') {
+      return Respuesta.status(400).json({ Valido: false, Mensaje: 'Contraseña requerida' });
+    }
+
+    try {
+      const Declaracion = BaseDatos.prepare(`
+        SELECT IdUsuario, NombreUsuario, NombreCompleto, RolUsuario, ClaveAcceso, Activo 
+        FROM Usuarios 
+        WHERE RolUsuario IN ('Administrador', 'Ganadero') AND Activo = 1
+      `);
+      const UsuariosAdmin = Declaracion.all() as any[];
+
+      const ClaveProporcionada = ClaveAcceso.trim();
+      const UsuarioValido = UsuariosAdmin.find(U => {
+        const ClaveEsperada = (U.ClaveAcceso || '').trim();
+        if (ClaveEsperada === '' && ClaveProporcionada === '') return true;
+        return ClaveEsperada === ClaveProporcionada;
+      });
+
+      if (UsuarioValido) {
+        return Respuesta.json({
+          Valido: true,
+          Mensaje: 'Autorizacion concedida',
+          Usuario: {
+            IdUsuario: UsuarioValido.IdUsuario,
+            NombreUsuario: UsuarioValido.NombreUsuario,
+            RolUsuario: UsuarioValido.RolUsuario,
+          },
+        });
+      }
+
+      return Respuesta.status(401).json({
+        Valido: false,
+        Mensaje: 'Contraseña de administrador incorrecta',
+      });
+    } catch (ErrorValidacion: any) {
+      return Respuesta.status(500).json({ Valido: false, Mensaje: 'Error al verificar credenciales', Error: ErrorValidacion.message });
+    }
+  });
+
+  // ============================================================================
+  // CONFIGURACION GLOBAL DEL SISTEMA (HONDURAS / FINANZAS / PARAMETROS)
+  // ============================================================================
+
+  // Obtener configuracion global
+  AplicacionServidor.get('/api/v1/configuracion', (_Peticion: Request, Respuesta: Response) => {
+    try {
+      const Declaracion = BaseDatos.prepare('SELECT Clave, Valor FROM Configuracion');
+      const Filas = Declaracion.all() as any[];
+      const ConfiguracionObj: Record<string, string> = {
+        SimboloMoneda: 'L',
+        NombreMoneda: 'Lempira Hondureño',
+        UmbralAlertaStock: '1000',
+        NombreFinca: 'Hacienda Ganadera El Paraíso',
+        UnidadPeso: 'kg',
+      };
+      for (const Fila of Filas) {
+        ConfiguracionObj[Fila.Clave] = Fila.Valor;
+      }
+      return Respuesta.json(ConfiguracionObj);
+    } catch (ErrorCfg: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al obtener configuracion', Error: ErrorCfg.message });
+    }
+  });
+
+  // Actualizar parametros de configuracion global
+  AplicacionServidor.put('/api/v1/configuracion', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const NuevosAjustes = Peticion.body;
+      if (!NuevosAjustes || typeof NuevosAjustes !== 'object') {
+        return Respuesta.status(400).json({ Mensaje: 'Datos de configuracion no validos' });
+      }
+
+      const GuardarDeclaracion = BaseDatos.prepare(`
+        INSERT INTO Configuracion (Clave, Valor, FechaActualizacion)
+        VALUES (?, ?, ?)
+        ON CONFLICT(Clave) DO UPDATE SET Valor = excluded.Valor, FechaActualizacion = excluded.FechaActualizacion
+      `);
+
+      const FechaActualizacion = new Date().toISOString();
+      for (const [Clave, Valor] of Object.entries(NuevosAjustes)) {
+        if (Valor !== undefined && Valor !== null) {
+          GuardarDeclaracion.run(Clave, String(Valor), FechaActualizacion);
+        }
+      }
+
+      const Declaracion = BaseDatos.prepare('SELECT Clave, Valor FROM Configuracion');
+      const Filas = Declaracion.all() as any[];
+      const ConfiguracionActualizada: Record<string, string> = {};
+      for (const Fila of Filas) {
+        ConfiguracionActualizada[Fila.Clave] = Fila.Valor;
+      }
+
+      return Respuesta.json({
+        Mensaje: 'Configuracion actualizada exitosamente',
+        Configuracion: ConfiguracionActualizada,
+      });
+    } catch (ErrorCfg: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al guardar configuracion', Error: ErrorCfg.message });
+    }
+  });
+
+  // ============================================================================
+  // FINANZAS DE LA FINCA Y VENTA DE LECHE (ECONOMIA DEL PEQUEÑO GANADERO)
+  // ============================================================================
+
+  // Listar movimientos de ingresos y egresos
+  AplicacionServidor.get('/api/v1/finanzas-finca', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdSitio } = Peticion.query;
+      let Filas = [];
+      if (IdSitio && IdSitio !== 'TODOS') {
+        const Declaracion = BaseDatos.prepare('SELECT * FROM RegistrosFinancierosFinca WHERE IdSitio = ? ORDER BY Fecha DESC, IdFinanza DESC');
+        Filas = Declaracion.all(String(IdSitio)) as any[];
+      } else {
+        const Declaracion = BaseDatos.prepare('SELECT * FROM RegistrosFinancierosFinca ORDER BY Fecha DESC, IdFinanza DESC');
+        Filas = Declaracion.all() as any[];
+      }
+      return Respuesta.json(Filas);
+    } catch (ErrorFin: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al listar finanzas', Error: ErrorFin.message });
+    }
+  });
+
+  // Registrar nuevo movimiento financiero (Ingreso o Egreso)
+  AplicacionServidor.post('/api/v1/finanzas-finca', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia } = Peticion.body;
+      if (!Tipo || !Categoria || !Descripcion || Monto === undefined) {
+        return Respuesta.status(400).json({ Mensaje: 'Tipo, Categoria, Descripcion y Monto son requeridos' });
+      }
+
+      const IdFinal = (IdFinanza && String(IdFinanza).trim()) || `FIN-${Date.now().toString(36).toUpperCase()}`;
+      const SitioFinal = IdSitio || 'SITIO-01';
+      const FechaFinal = Fecha || new Date().toISOString().split('T')[0];
+      const MontoFinal = Math.max(0, Number(Monto) || 0);
+
+      const Insertar = BaseDatos.prepare(`
+        INSERT INTO RegistrosFinancierosFinca (IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(IdFinanza) DO UPDATE SET
+          Tipo = excluded.Tipo,
+          Categoria = excluded.Categoria,
+          Descripcion = excluded.Descripcion,
+          Monto = excluded.Monto,
+          Fecha = excluded.Fecha,
+          Referencia = excluded.Referencia
+      `);
+
+      Insertar.run(IdFinal, SitioFinal, Tipo, Categoria, Descripcion.trim(), MontoFinal, FechaFinal, Referencia || '');
+
+      return Respuesta.status(201).json({
+        Mensaje: 'Movimiento financiero guardado exitosamente',
+        Registro: {
+          IdFinanza: IdFinal,
+          IdSitio: SitioFinal,
+          Tipo,
+          Categoria,
+          Descripcion: Descripcion.trim(),
+          Monto: MontoFinal,
+          Fecha: FechaFinal,
+          Referencia: Referencia || '',
+        },
+      });
+    } catch (ErrorFin: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al registrar movimiento financiero', Error: ErrorFin.message });
+    }
+  });
+
+  // Eliminar movimiento financiero
+  AplicacionServidor.delete('/api/v1/finanzas-finca/:IdFinanza', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdFinanza } = Peticion.params;
+      const Eliminar = BaseDatos.prepare('DELETE FROM RegistrosFinancierosFinca WHERE IdFinanza = ?');
+      const Resultado = Eliminar.run(IdFinanza);
+      if (Resultado.changes === 0) {
+        return Respuesta.status(404).json({ Mensaje: 'Movimiento financiero no encontrado' });
+      }
+      return Respuesta.json({ Mensaje: 'Movimiento financiero eliminado exitosamente' });
+    } catch (ErrorFin: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al eliminar movimiento', Error: ErrorFin.message });
+    }
+  });
+
+  // Listar registros de venta de leche
+  AplicacionServidor.get('/api/v1/leche-finca', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdSitio } = Peticion.query;
+      let Filas = [];
+      if (IdSitio && IdSitio !== 'TODOS') {
+        const Declaracion = BaseDatos.prepare('SELECT * FROM RegistrosVentaLeche WHERE IdSitio = ? ORDER BY Fecha DESC, IdLeche DESC');
+        Filas = Declaracion.all(String(IdSitio)) as any[];
+      } else {
+        const Declaracion = BaseDatos.prepare('SELECT * FROM RegistrosVentaLeche ORDER BY Fecha DESC, IdLeche DESC');
+        Filas = Declaracion.all() as any[];
+      }
+      return Respuesta.json(Filas);
+    } catch (ErrorLeche: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al listar ventas de leche', Error: ErrorLeche.message });
+    }
+  });
+
+  // Registrar venta de leche
+  AplicacionServidor.post('/api/v1/leche-finca', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdLeche, IdSitio, Fecha, LitrosVendidos, PrecioPorLitro, TotalLempiras, Comprador, Observaciones } = Peticion.body;
+      if (!LitrosVendidos || !PrecioPorLitro) {
+        return Respuesta.status(400).json({ Mensaje: 'Litros y Precio por litro son requeridos' });
+      }
+
+      const IdFinal = (IdLeche && String(IdLeche).trim()) || `LCH-${Date.now().toString(36).toUpperCase()}`;
+      const SitioFinal = IdSitio || 'SITIO-01';
+      const FechaFinal = Fecha || new Date().toISOString().split('T')[0];
+      const LitrosNum = Math.max(0, Number(LitrosVendidos) || 0);
+      const PrecioNum = Math.max(0, Number(PrecioPorLitro) || 0);
+      const TotalCalculado = TotalLempiras !== undefined ? Number(TotalLempiras) : Number((LitrosNum * PrecioNum).toFixed(2));
+      const CompradorFinal = (Comprador && Comprador.trim()) || 'Quesería / Camión';
+
+      const Insertar = BaseDatos.prepare(`
+        INSERT INTO RegistrosVentaLeche (IdLeche, IdSitio, Fecha, LitrosVendidos, PrecioPorLitro, TotalLempiras, Comprador, Observaciones)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(IdLeche) DO UPDATE SET
+          Fecha = excluded.Fecha,
+          LitrosVendidos = excluded.LitrosVendidos,
+          PrecioPorLitro = excluded.PrecioPorLitro,
+          TotalLempiras = excluded.TotalLempiras,
+          Comprador = excluded.Comprador,
+          Observaciones = excluded.Observaciones
+      `);
+
+      Insertar.run(IdFinal, SitioFinal, FechaFinal, LitrosNum, PrecioNum, TotalCalculado, CompradorFinal, Observaciones || '');
+
+      // Además, asentar automáticamente el ingreso en RegistrosFinancierosFinca para mantener el libro contable sincronizado
+      try {
+        const InsertarIngresoAuto = BaseDatos.prepare(`
+          INSERT INTO RegistrosFinancierosFinca (IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia)
+          VALUES (?, ?, 'Ingreso', 'VentaLeche', ?, ?, ?, ?)
+          ON CONFLICT(IdFinanza) DO UPDATE SET Monto = excluded.Monto, Fecha = excluded.Fecha
+        `);
+        InsertarIngresoAuto.run(
+          `FIN-LCH-${IdFinal}`,
+          SitioFinal,
+          `Venta de leche: ${LitrosNum} L a ${CompradorFinal}`,
+          TotalCalculado,
+          FechaFinal,
+          `Registro Leche ${IdFinal}`
+        );
+      } catch (ErrAuto) {
+        console.warn('Aviso de asiento contable de leche:', ErrAuto);
+      }
+
+      return Respuesta.status(201).json({
+        Mensaje: 'Venta de leche registrada y asentada en ingresos',
+        Registro: {
+          IdLeche: IdFinal,
+          IdSitio: SitioFinal,
+          Fecha: FechaFinal,
+          LitrosVendidos: LitrosNum,
+          PrecioPorLitro: PrecioNum,
+          TotalLempiras: TotalCalculado,
+          Comprador: CompradorFinal,
+          Observaciones: Observaciones || '',
+        },
+      });
+    } catch (ErrorLeche: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al registrar venta de leche', Error: ErrorLeche.message });
+    }
+  });
+
+  // Eliminar registro de venta de leche
+  AplicacionServidor.delete('/api/v1/leche-finca/:IdLeche', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdLeche } = Peticion.params;
+      const Eliminar = BaseDatos.prepare('DELETE FROM RegistrosVentaLeche WHERE IdLeche = ?');
+      const Resultado = Eliminar.run(IdLeche);
+      
+      // Eliminar también el asiento automático si existe
+      try {
+        BaseDatos.prepare('DELETE FROM RegistrosFinancierosFinca WHERE IdFinanza = ?').run(`FIN-LCH-${IdLeche}`);
+      } catch {}
+
+      if (Resultado.changes === 0) {
+        return Respuesta.status(404).json({ Mensaje: 'Registro de leche no encontrado' });
+      }
+      return Respuesta.json({ Mensaje: 'Registro de leche eliminado exitosamente' });
+    } catch (ErrorLeche: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al eliminar registro de leche', Error: ErrorLeche.message });
+    }
   });
 
   // ============================================================================
@@ -760,19 +1157,26 @@ async function IniciarServidor() {
     const DeclaracionTraslados = BaseDatos.prepare('SELECT * FROM OperacionesTraslado WHERE IdArete = ?');
     const DeclaracionTransacciones = BaseDatos.prepare('SELECT * FROM TransaccionesComerciales WHERE IdArete = ?');
 
-    const BovinosProcesados = Filas.map(Fila => ({
-      IdArete: Fila.IdArete,
-      IdSitio: Fila.IdSitio,
-      NombreApodo: Fila.NombreApodo,
-      UbicacionCorral: Fila.UbicacionCorral,
-      PesoActualKilogramos: Number(Fila.PesoActualKilogramos),
-      DatosBiologicos: JSON.parse(Fila.DatosBiologicosJson),
-      ComposicionRaza: JSON.parse(Fila.ComposicionRazaJson),
-      EstadoSalud: JSON.parse(Fila.EstadoSaludJson),
-      FechaRegistro: Fila.FechaRegistro,
-      ListaTraslados: DeclaracionTraslados.all(Fila.IdArete),
-      ListaTransacciones: DeclaracionTransacciones.all(Fila.IdArete),
-    }));
+    const BovinosProcesados = Filas.map(Fila => {
+      const Biologicos = JSON.parse(Fila.DatosBiologicosJson || '{}');
+      return {
+        IdArete: Fila.IdArete,
+        IdSitio: Fila.IdSitio,
+        NombreApodo: Fila.NombreApodo,
+        UbicacionCorral: Fila.UbicacionCorral,
+        PesoActualKilogramos: Number(Fila.PesoActualKilogramos),
+        DatosBiologicos: Biologicos,
+        ComposicionRaza: JSON.parse(Fila.ComposicionRazaJson || '{}'),
+        EstadoSalud: JSON.parse(Fila.EstadoSaludJson || '{}'),
+        FechaRegistro: Fila.FechaRegistro,
+        OrigenTipo: Fila.OrigenTipo || Biologicos.OrigenTipo || 'NacidoEnFinca',
+        OrigenLugar: Fila.OrigenLugar || Biologicos.OrigenLugar || 'Finca Matriz',
+        FechaIngresoOProcedencia: Fila.FechaIngresoOProcedencia || Biologicos.FechaIngresoOProcedencia || Fila.FechaRegistro,
+        CostoCompraLempiras: Number(Fila.CostoCompraLempiras || Biologicos.CostoCompraLempiras || 0),
+        ListaTraslados: DeclaracionTraslados.all(Fila.IdArete),
+        ListaTransacciones: DeclaracionTransacciones.all(Fila.IdArete),
+      };
+    });
 
     let ResultadoFiltrado = BovinosProcesados;
 
@@ -788,6 +1192,8 @@ async function IniciarServidor() {
         B =>
           B.IdArete.toLowerCase().includes(Termino) ||
           (B.NombreApodo && B.NombreApodo.toLowerCase().includes(Termino)) ||
+          (B.OrigenLugar && B.OrigenLugar.toLowerCase().includes(Termino)) ||
+          (B.OrigenTipo && B.OrigenTipo.toLowerCase().includes(Termino)) ||
           (B.ComposicionRaza.RazaEspecifica && B.ComposicionRaza.RazaEspecifica.toLowerCase().includes(Termino))
       );
     }
@@ -805,6 +1211,7 @@ async function IniciarServidor() {
 
     const DeclaracionTraslados = BaseDatos.prepare('SELECT * FROM OperacionesTraslado WHERE IdArete = ?');
     const DeclaracionTransacciones = BaseDatos.prepare('SELECT * FROM TransaccionesComerciales WHERE IdArete = ?');
+    const Biologicos = JSON.parse(Fila.DatosBiologicosJson || '{}');
 
     return Respuesta.json({
       IdArete: Fila.IdArete,
@@ -812,10 +1219,14 @@ async function IniciarServidor() {
       NombreApodo: Fila.NombreApodo,
       UbicacionCorral: Fila.UbicacionCorral,
       PesoActualKilogramos: Number(Fila.PesoActualKilogramos),
-      DatosBiologicos: JSON.parse(Fila.DatosBiologicosJson),
-      ComposicionRaza: JSON.parse(Fila.ComposicionRazaJson),
-      EstadoSalud: JSON.parse(Fila.EstadoSaludJson),
+      DatosBiologicos: Biologicos,
+      ComposicionRaza: JSON.parse(Fila.ComposicionRazaJson || '{}'),
+      EstadoSalud: JSON.parse(Fila.EstadoSaludJson || '{}'),
       FechaRegistro: Fila.FechaRegistro,
+      OrigenTipo: Fila.OrigenTipo || Biologicos.OrigenTipo || 'NacidoEnFinca',
+      OrigenLugar: Fila.OrigenLugar || Biologicos.OrigenLugar || 'Finca Matriz',
+      FechaIngresoOProcedencia: Fila.FechaIngresoOProcedencia || Biologicos.FechaIngresoOProcedencia || Fila.FechaRegistro,
+      CostoCompraLempiras: Number(Fila.CostoCompraLempiras || Biologicos.CostoCompraLempiras || 0),
       ListaTraslados: DeclaracionTraslados.all(Fila.IdArete),
       ListaTransacciones: DeclaracionTransacciones.all(Fila.IdArete),
     });
@@ -829,6 +1240,88 @@ async function IniciarServidor() {
     }
 
     const IdSitioFinal = NuevoBovino.IdSitio || 'SITIO-01';
+    const OrigenTipoFinal = NuevoBovino.OrigenTipo || NuevoBovino.DatosBiologicos?.OrigenTipo || 'NacidoEnFinca';
+    const OrigenLugarFinal = NuevoBovino.OrigenLugar || NuevoBovino.DatosBiologicos?.OrigenLugar || 'Finca Matriz';
+    const FechaIngresoFinal = NuevoBovino.FechaIngresoOProcedencia || NuevoBovino.DatosBiologicos?.FechaIngresoOProcedencia || NuevoBovino.FechaRegistro || new Date().toISOString().split('T')[0];
+    const CostoCompraFinal = Math.max(0, Number(NuevoBovino.CostoCompraLempiras || NuevoBovino.DatosBiologicos?.CostoCompraLempiras || 0));
+
+    const SentenciaInsertar = BaseDatos.prepare(`
+      INSERT INTO Bovinos (
+        IdArete, IdSitio, NombreApodo, UbicacionCorral, PesoActualKilogramos, 
+        DatosBiologicosJson, ComposicionRazaJson, EstadoSaludJson, FechaRegistro,
+        OrigenTipo, OrigenLugar, FechaIngresoOProcedencia, CostoCompraLempiras
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(IdArete) DO UPDATE SET
+        IdSitio = excluded.IdSitio,
+        NombreApodo = excluded.NombreApodo,
+        UbicacionCorral = excluded.UbicacionCorral,
+        PesoActualKilogramos = excluded.PesoActualKilogramos,
+        DatosBiologicosJson = excluded.DatosBiologicosJson,
+        ComposicionRazaJson = excluded.ComposicionRazaJson,
+        EstadoSaludJson = excluded.EstadoSaludJson,
+        OrigenTipo = excluded.OrigenTipo,
+        OrigenLugar = excluded.OrigenLugar,
+        FechaIngresoOProcedencia = excluded.FechaIngresoOProcedencia,
+        CostoCompraLempiras = excluded.CostoCompraLempiras
+    `);
+
+    SentenciaInsertar.run(
+      NuevoBovino.IdArete,
+      IdSitioFinal,
+      NuevoBovino.NombreApodo || null,
+      NuevoBovino.UbicacionCorral || 'Corral 1',
+      Number(NuevoBovino.PesoActualKilogramos) || 350,
+      JSON.stringify(NuevoBovino.DatosBiologicos || {}),
+      JSON.stringify(NuevoBovino.ComposicionRaza || {}),
+      JSON.stringify(NuevoBovino.EstadoSalud || {}),
+      NuevoBovino.FechaRegistro || new Date().toISOString().split('T')[0],
+      OrigenTipoFinal,
+      OrigenLugarFinal,
+      FechaIngresoFinal,
+      CostoCompraFinal
+    );
+
+    // Integracion Financiera Automatica: Si es comprado con costo > 0, registrar en libro de finanzas si no existe
+    if (CostoCompraFinal > 0 && ['Comprado', 'FeriaGanadera', 'TrasladoExterno'].includes(OrigenTipoFinal)) {
+      try {
+        const IdFinanzaCompra = `FIN-CMP-${NuevoBovino.IdArete.toString().replace(/[^a-zA-Z0-9]/g, '')}`;
+        const SentenciaFinanza = BaseDatos.prepare(`
+          INSERT INTO RegistrosFinancierosFinca (IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia)
+          VALUES (?, ?, 'Egreso', 'CompraGanado', ?, ?, ?, ?)
+          ON CONFLICT(IdFinanza) DO UPDATE SET
+            Monto = excluded.Monto,
+            Fecha = excluded.Fecha,
+            Descripcion = excluded.Descripcion
+        `);
+        SentenciaFinanza.run(
+          IdFinanzaCompra,
+          IdSitioFinal,
+          `Compra de bovino ${NuevoBovino.IdArete} (${OrigenLugarFinal})`,
+          CostoCompraFinal,
+          FechaIngresoFinal,
+          `Arete: ${NuevoBovino.IdArete}`
+        );
+      } catch (ErrorFinCompra) {
+        console.warn('Aviso al auto-registrar egreso financiero por compra:', ErrorFinCompra);
+      }
+    }
+
+    return Respuesta.status(201).json({ 
+      Mensaje: 'Bovino guardado satisfactoriamente con procedencia', 
+      IdSitio: IdSitioFinal,
+      OrigenTipo: OrigenTipoFinal,
+      OrigenLugar: OrigenLugarFinal 
+    });
+  });
+
+  // Importacion masiva de bovinos en lote (Excel / Backup)
+  AplicacionServidor.post('/api/v1/bovinos/lote', (Peticion: Request, Respuesta: Response) => {
+    const { Bovinos: ListaBovinos, IdSitioPredeterminado } = Peticion.body;
+
+    if (!Array.isArray(ListaBovinos) || ListaBovinos.length === 0) {
+      return Respuesta.status(400).json({ Mensaje: 'Lista de bovinos vacia o no valida para importacion' });
+    }
 
     const SentenciaInsertar = BaseDatos.prepare(`
       INSERT INTO Bovinos (IdArete, IdSitio, NombreApodo, UbicacionCorral, PesoActualKilogramos, DatosBiologicosJson, ComposicionRazaJson, EstadoSaludJson, FechaRegistro)
@@ -843,19 +1336,59 @@ async function IniciarServidor() {
         EstadoSaludJson = excluded.EstadoSaludJson
     `);
 
-    SentenciaInsertar.run(
-      NuevoBovino.IdArete,
-      IdSitioFinal,
-      NuevoBovino.NombreApodo || null,
-      NuevoBovino.UbicacionCorral || 'Corral 1',
-      Number(NuevoBovino.PesoActualKilogramos) || 350,
-      JSON.stringify(NuevoBovino.DatosBiologicos),
-      JSON.stringify(NuevoBovino.ComposicionRaza),
-      JSON.stringify(NuevoBovino.EstadoSalud),
-      NuevoBovino.FechaRegistro || new Date().toISOString().split('T')[0]
-    );
+    let Insertados = 0;
+    BaseDatos.exec('BEGIN TRANSACTION;');
+    try {
+      for (const Bovino of ListaBovinos) {
+        if (!Bovino.IdArete) continue;
+        const IdSitioFinal = Bovino.IdSitio || IdSitioPredeterminado || 'SITIO-01';
 
-    return Respuesta.status(201).json({ Mensaje: 'Bovino guardado satisfactoriamente', IdSitio: IdSitioFinal });
+        const DatosBiologicosFinal = Bovino.DatosBiologicos || {
+          Sexo: Bovino.Sexo || 'Hembra',
+          FechaNacimiento: Bovino.FechaNacimiento || '2023-01-01',
+          EtapaEtaria: Bovino.EtapaEtaria || 'Vaca',
+          Temperamento: ['Docil'],
+        };
+
+        const ComposicionRazaFinal = Bovino.ComposicionRaza || {
+          EsMestizo: Boolean(Bovino.EsMestizo),
+          RazaEspecifica: Bovino.RazaEspecifica || 'Angus',
+          PorcentajesMestizaje: Bovino.PorcentajesMestizaje || { [Bovino.RazaEspecifica || 'Angus']: 100 },
+        };
+
+        const EstadoSaludFinal = Bovino.EstadoSalud || {
+          CondicionActual: Bovino.CondicionActual || 'Vivo',
+          CondicionMedica: Bovino.CondicionMedica || 'Sano',
+          TipoEnfermedad: Bovino.TipoEnfermedad || 'N/A',
+          CondicionFisica: Number(Bovino.CondicionFisica) || 4,
+          EstadoReproductivo: Bovino.EstadoReproductivo || {
+            EstadoReproductivo: Bovino.Sexo === 'Macho' ? 'NoAplica' : 'Fertil',
+          },
+        };
+
+        SentenciaInsertar.run(
+          Bovino.IdArete.toString().trim(),
+          IdSitioFinal,
+          Bovino.NombreApodo || null,
+          Bovino.UbicacionCorral || 'Corral 1',
+          Number(Bovino.PesoActualKilogramos) || 350,
+          JSON.stringify(DatosBiologicosFinal),
+          JSON.stringify(ComposicionRazaFinal),
+          JSON.stringify(EstadoSaludFinal),
+          Bovino.FechaRegistro || new Date().toISOString().split('T')[0]
+        );
+        Insertados++;
+      }
+      BaseDatos.exec('COMMIT;');
+      return Respuesta.status(201).json({
+        Mensaje: `${Insertados} bovino(s) procesados e importados satisfactoriamente`,
+        TotalProcesados: Insertados,
+      });
+    } catch (ErrorLote: any) {
+      BaseDatos.exec('ROLLBACK;');
+      console.error('Error al importar lote de bovinos:', ErrorLote);
+      return Respuesta.status(500).json({ Mensaje: `Fallo al importar lote: ${ErrorLote?.message || 'Error interno'}` });
+    }
   });
 
   AplicacionServidor.delete('/api/v1/bovinos/:IdArete', (Peticion: Request, Respuesta: Response) => {
@@ -926,69 +1459,96 @@ async function IniciarServidor() {
   // 4. ALIMENTACION (GESTION DE INSUMOS POR SITIO O CONSOLIDADO)
   // ============================================================================
   AplicacionServidor.get('/api/v1/alimentacion', (Peticion: Request, Respuesta: Response) => {
-    const { IdSitio } = Peticion.query;
+    try {
+      const { IdSitio } = Peticion.query;
 
-    let Consulta = 'SELECT * FROM RegistrosAlimentacion';
-    const Parametros: any[] = [];
+      let Consulta = 'SELECT * FROM RegistrosAlimentacion';
+      const Parametros: any[] = [];
 
-    if (IdSitio && typeof IdSitio === 'string' && IdSitio !== 'TODOS' && IdSitio !== 'ALL') {
-      Consulta += ' WHERE IdSitio = ?';
-      Parametros.push(IdSitio);
+      if (IdSitio && typeof IdSitio === 'string' && IdSitio !== 'TODOS' && IdSitio !== 'ALL') {
+        Consulta += ' WHERE IdSitio = ?';
+        Parametros.push(IdSitio);
+      }
+      Consulta += ' ORDER BY IdAlimento ASC';
+
+      const Declaracion = BaseDatos.prepare(Consulta);
+      const Filas = (Parametros.length > 0 ? Declaracion.all(...Parametros) : Declaracion.all()) as any[];
+
+      const Resultado = Filas.map(F => ({
+        IdAlimento: F.IdAlimento,
+        IdSitio: F.IdSitio,
+        NombreInsumo: F.NombreInsumo,
+        TipoCategoria: F.TipoCategoria,
+        StockDisponibleKilogramos: Number(F.StockDisponibleKilogramos) || 0,
+        CostoPorKilogramo: Number(F.CostoPorKilogramo) || 0,
+        RacionDiariaKilogramos: Number(F.RacionDiariaKilogramos) || 0,
+        LoteAsignado: F.LoteAsignado || 'Lote General 1',
+        CostoDiarioCalculado: Number(((Number(F.RacionDiariaKilogramos) || 0) * (Number(F.CostoPorKilogramo) || 0)).toFixed(2)),
+      }));
+
+      return Respuesta.json(Resultado);
+    } catch (ErrorGet: any) {
+      console.error('Error al consultar alimentacion:', ErrorGet);
+      return Respuesta.status(500).json({ Mensaje: `Error al consultar alimentacion: ${ErrorGet?.message || 'Fallo servidor'}` });
     }
-    Consulta += ' ORDER BY IdAlimento ASC';
-
-    const Declaracion = BaseDatos.prepare(Consulta);
-    const Filas = (Parametros.length > 0 ? Declaracion.all(...Parametros) : Declaracion.all()) as any[];
-
-    const Resultado = Filas.map(F => ({
-      IdAlimento: F.IdAlimento,
-      IdSitio: F.IdSitio,
-      NombreInsumo: F.NombreInsumo,
-      TipoCategoria: F.TipoCategoria,
-      StockDisponibleKilogramos: Number(F.StockDisponibleKilogramos),
-      CostoPorKilogramo: Number(F.CostoPorKilogramo),
-      RacionDiariaKilogramos: Number(F.RacionDiariaKilogramos),
-      LoteAsignado: F.LoteAsignado,
-      CostoDiarioCalculado: Number((F.RacionDiariaKilogramos * F.CostoPorKilogramo).toFixed(2)),
-    }));
-
-    return Respuesta.json(Resultado);
   });
 
   AplicacionServidor.post('/api/v1/alimentacion', (Peticion: Request, Respuesta: Response) => {
-    const Insumo = Peticion.body;
+    try {
+      const Insumo = Peticion.body || {};
+      const IdAlimentoFinal = (Insumo.IdAlimento && typeof Insumo.IdAlimento === 'string' && Insumo.IdAlimento.trim())
+        ? Insumo.IdAlimento.trim().toUpperCase()
+        : `ALM-${Date.now().toString(36).toUpperCase()}`;
 
-    const IdSitioFinal = Insumo.IdSitio || 'SITIO-01';
+      const IdSitioFinal = (Insumo.IdSitio && Insumo.IdSitio !== 'TODOS') ? Insumo.IdSitio : 'SITIO-01';
+      const NombreFinal = (Insumo.NombreInsumo && typeof Insumo.NombreInsumo === 'string') ? Insumo.NombreInsumo.trim() : 'Insumo Sin Nombre';
+      const TipoCategoriaFinal = Insumo.TipoCategoria || 'Forraje';
+      const StockFinal = Math.max(0, Number(Insumo.StockDisponibleKilogramos) || 0);
+      const CostoFinal = Math.max(0, Number(Insumo.CostoPorKilogramo) || 0);
+      const RacionFinal = Math.max(0, Number(Insumo.RacionDiariaKilogramos) || 0);
+      const LoteFinal = (Insumo.LoteAsignado && typeof Insumo.LoteAsignado === 'string') ? Insumo.LoteAsignado.trim() : 'Lote General 1';
 
-    const Sentencia = BaseDatos.prepare(`
-      INSERT INTO RegistrosAlimentacion (IdAlimento, IdSitio, NombreInsumo, TipoCategoria, StockDisponibleKilogramos, CostoPorKilogramo, RacionDiariaKilogramos, LoteAsignado)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(IdAlimento) DO UPDATE SET
-        IdSitio = excluded.IdSitio,
-        NombreInsumo = excluded.NombreInsumo,
-        TipoCategoria = excluded.TipoCategoria,
-        StockDisponibleKilogramos = excluded.StockDisponibleKilogramos,
-        CostoPorKilogramo = excluded.CostoPorKilogramo,
-        RacionDiariaKilogramos = excluded.RacionDiariaKilogramos,
-        LoteAsignado = excluded.LoteAsignado
-    `);
+      const Sentencia = BaseDatos.prepare(`
+        INSERT INTO RegistrosAlimentacion (IdAlimento, IdSitio, NombreInsumo, TipoCategoria, StockDisponibleKilogramos, CostoPorKilogramo, RacionDiariaKilogramos, LoteAsignado)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(IdAlimento) DO UPDATE SET
+          IdSitio = excluded.IdSitio,
+          NombreInsumo = excluded.NombreInsumo,
+          TipoCategoria = excluded.TipoCategoria,
+          StockDisponibleKilogramos = excluded.StockDisponibleKilogramos,
+          CostoPorKilogramo = excluded.CostoPorKilogramo,
+          RacionDiariaKilogramos = excluded.RacionDiariaKilogramos,
+          LoteAsignado = excluded.LoteAsignado
+      `);
 
-    Sentencia.run(
-      Insumo.IdAlimento,
-      IdSitioFinal,
-      Insumo.NombreInsumo,
-      Insumo.TipoCategoria,
-      Number(Insumo.StockDisponibleKilogramos),
-      Number(Insumo.CostoPorKilogramo),
-      Number(Insumo.RacionDiariaKilogramos),
-      Insumo.LoteAsignado
-    );
+      Sentencia.run(
+        IdAlimentoFinal,
+        IdSitioFinal,
+        NombreFinal,
+        TipoCategoriaFinal,
+        StockFinal,
+        CostoFinal,
+        RacionFinal,
+        LoteFinal
+      );
 
-    return Respuesta.status(201).json({ Mensaje: 'Insumo registrado en el sitio', IdSitio: IdSitioFinal });
+      return Respuesta.status(201).json({
+        Mensaje: 'Insumo registrado en el sitio',
+        IdAlimento: IdAlimentoFinal,
+        IdSitio: IdSitioFinal
+      });
+    } catch (ErrorPost: any) {
+      console.error('Error al registrar insumo:', ErrorPost);
+      return Respuesta.status(500).json({ Mensaje: `Error al registrar insumo: ${ErrorPost?.message || 'Fallo servidor'}` });
+    }
   });
 
   AplicacionServidor.post('/api/v1/alimentacion/consumo', (Peticion: Request, Respuesta: Response) => {
-    const { IdAlimento, CantidadKilogramosConsumida, Observaciones, IdSitio } = Peticion.body;
+    const { IdAlimento, CantidadKilogramosConsumida, Observaciones, IdSitio } = Peticion.body || {};
+
+    if (!IdAlimento) {
+      return Respuesta.status(400).json({ Mensaje: 'IdAlimento es obligatorio' });
+    }
 
     BaseDatos.exec('BEGIN TRANSACTION;');
     try {
@@ -1005,7 +1565,7 @@ async function IniciarServidor() {
         return Respuesta.status(400).json({ Mensaje: 'Cantidad solicitada supera el stock en bodega' });
       }
 
-      const NuevoStock = Number(InsumoActual.StockDisponibleKilogramos) - Number(CantidadKilogramosConsumida);
+      const NuevoStock = Math.max(0, Number(InsumoActual.StockDisponibleKilogramos) - Number(CantidadKilogramosConsumida));
 
       const ActualizarStock = BaseDatos.prepare('UPDATE RegistrosAlimentacion SET StockDisponibleKilogramos = ? WHERE IdAlimento = ?');
       ActualizarStock.run(NuevoStock, IdAlimento);
@@ -1024,9 +1584,24 @@ async function IniciarServidor() {
 
       BaseDatos.exec('COMMIT;');
       return Respuesta.json({ Mensaje: 'Consumo registrado exitosamente', NuevoStockKilogramos: NuevoStock });
-    } catch (ErrorTransaccion) {
+    } catch (ErrorTransaccion: any) {
       BaseDatos.exec('ROLLBACK;');
-      return Respuesta.status(500).json({ Mensaje: 'Error al procesar transaccion en base de datos' });
+      return Respuesta.status(500).json({ Mensaje: `Error al procesar transaccion: ${ErrorTransaccion?.message || 'Fallo servidor'}` });
+    }
+  });
+
+  AplicacionServidor.delete('/api/v1/alimentacion/:IdAlimento', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const { IdAlimento } = Peticion.params;
+      const Sentencia = BaseDatos.prepare('DELETE FROM RegistrosAlimentacion WHERE IdAlimento = ?');
+      const Resultado = Sentencia.run(IdAlimento);
+      if (Resultado.changes === 0) {
+        return Respuesta.status(404).json({ Mensaje: 'Insumo no encontrado' });
+      }
+      return Respuesta.json({ Mensaje: `Insumo ${IdAlimento} eliminado satisfactoriamente` });
+    } catch (ErrorEliminar: any) {
+      console.error('Error al eliminar insumo:', ErrorEliminar);
+      return Respuesta.status(500).json({ Mensaje: `Error al eliminar insumo: ${ErrorEliminar?.message || 'Fallo servidor'}` });
     }
   });
 
@@ -1062,6 +1637,64 @@ async function IniciarServidor() {
     } catch (ErrorTraslado) {
       BaseDatos.exec('ROLLBACK;');
       return Respuesta.status(500).json({ Mensaje: 'Error al registrar traslado' });
+    }
+  });
+
+  AplicacionServidor.put('/api/v1/traslados', (Peticion: Request, Respuesta: Response) => {
+    const { IdOperacion, IdArete, Origen, Destino, FechaTraslado, ProveedorTransporte, Destinatario, OrigenAnterior, DestinoAnterior, FechaAnterior } = Peticion.body;
+
+    try {
+      if (IdOperacion) {
+        const Sentencia = BaseDatos.prepare(`
+          UPDATE OperacionesTraslado 
+          SET Origen = ?, Destino = ?, FechaTraslado = ?, ProveedorTransporte = ?, Destinatario = ?
+          WHERE IdOperacion = ?
+        `);
+        Sentencia.run(Origen, Destino, FechaTraslado, ProveedorTransporte, Destinatario, IdOperacion);
+      } else {
+        const Sentencia = BaseDatos.prepare(`
+          UPDATE OperacionesTraslado 
+          SET Origen = ?, Destino = ?, FechaTraslado = ?, ProveedorTransporte = ?, Destinatario = ?
+          WHERE IdArete = ? AND Origen = ? AND Destino = ? AND FechaTraslado = ?
+        `);
+        Sentencia.run(Origen, Destino, FechaTraslado, ProveedorTransporte, Destinatario, IdArete, OrigenAnterior || Origen, DestinoAnterior || Destino, FechaAnterior || FechaTraslado);
+      }
+      return Respuesta.json({ Mensaje: 'Traslado actualizado satisfactoriamente' });
+    } catch (Error: any) {
+      console.error('Error al actualizar traslado:', Error);
+      return Respuesta.status(500).json({ Mensaje: 'Error al actualizar traslado' });
+    }
+  });
+
+  AplicacionServidor.delete('/api/v1/traslados/:IdOperacion', (Peticion: Request, Respuesta: Response) => {
+    const { IdOperacion } = Peticion.params;
+    try {
+      const Sentencia = BaseDatos.prepare('DELETE FROM OperacionesTraslado WHERE IdOperacion = ?');
+      const Resultado = Sentencia.run(IdOperacion);
+      if (Resultado.changes === 0) {
+        return Respuesta.status(404).json({ Mensaje: 'Traslado no encontrado' });
+      }
+      return Respuesta.json({ Mensaje: 'Traslado descartado satisfactoriamente' });
+    } catch (Error: any) {
+      console.error('Error al descartar traslado:', Error);
+      return Respuesta.status(500).json({ Mensaje: 'Error al descartar traslado' });
+    }
+  });
+
+  AplicacionServidor.post('/api/v1/traslados/descartar', (Peticion: Request, Respuesta: Response) => {
+    const { IdOperacion, IdArete, Origen, Destino, FechaTraslado } = Peticion.body;
+    try {
+      if (IdOperacion) {
+        const Sentencia = BaseDatos.prepare('DELETE FROM OperacionesTraslado WHERE IdOperacion = ?');
+        Sentencia.run(IdOperacion);
+      } else if (IdArete) {
+        const Sentencia = BaseDatos.prepare('DELETE FROM OperacionesTraslado WHERE IdArete = ? AND Origen = ? AND Destino = ? AND FechaTraslado = ?');
+        Sentencia.run(IdArete, Origen, Destino, FechaTraslado);
+      }
+      return Respuesta.json({ Mensaje: 'Traslado descartado satisfactoriamente' });
+    } catch (Error: any) {
+      console.error('Error al descartar traslado:', Error);
+      return Respuesta.status(500).json({ Mensaje: 'Error al descartar traslado' });
     }
   });
 
@@ -1334,6 +1967,592 @@ async function IniciarServidor() {
     } catch (ErrorSync: any) {
       return Respuesta.status(500).json({
         Mensaje: `Error durante la sincronizacion: ${ErrorSync?.message || 'Fallo de red'}`,
+      });
+    }
+  });
+
+  // ============================================================================
+  // INTEGRACION NATIVA POSTGRESQL (SERVIDORES NUBE Y AUTOHOSPEDADOS)
+  // ============================================================================
+
+  // Constructor seguro de cliente PostgreSQL
+  function CrearClientePostgre(ConfiguracionPostgre: any) {
+    const { ConnectionString, Host, Port, User, Password, Database: NombreBd, Ssl } = ConfiguracionPostgre || {};
+
+    if (ConnectionString && String(ConnectionString).trim()) {
+      const Cadena = String(ConnectionString).trim();
+      const RequiereSsl = Cadena.includes('sslmode=require') || Cadena.includes('ssl=true') || Ssl;
+      return new pg.Client({
+        connectionString: Cadena,
+        ssl: RequiereSsl ? { rejectUnauthorized: false } : undefined,
+        connectionTimeoutMillis: 7000,
+      });
+    }
+
+    const UsarSsl = Boolean(Ssl) || ['neon.tech', 'supabase.co', 'aws.com', 'render.com'].some(D => (Host || '').includes(D));
+    return new pg.Client({
+      host: Host || 'localhost',
+      port: Number(Port) || 5432,
+      user: User || 'postgres',
+      password: Password || '',
+      database: NombreBd || 'postgres',
+      ssl: UsarSsl ? { rejectUnauthorized: false } : undefined,
+      connectionTimeoutMillis: 7000,
+    });
+  }
+
+  // Esquema DDL Oficial para PostgreSQL
+  const EsquemaDdlPostgres = `
+-- AgroBovino - Esquema Relacional de Alta Integridad para PostgreSQL
+-- Compatible con PostgreSQL 12+, Supabase, Neon, AWS RDS y servidores propios
+
+CREATE TABLE IF NOT EXISTS Sitios (
+    IdSitio VARCHAR(64) PRIMARY KEY,
+    NombreSitio VARCHAR(128) NOT NULL,
+    UbicacionGeografica VARCHAR(255) DEFAULT 'Ubicación pendiente',
+    SuperficieHectareas NUMERIC(10,2) DEFAULT 0.00,
+    FechaCreacion DATE NOT NULL DEFAULT CURRENT_DATE
+);
+
+CREATE TABLE IF NOT EXISTS Bovinos (
+    IdArete VARCHAR(64) PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    NombreApodo VARCHAR(128),
+    UbicacionCorral VARCHAR(128) NOT NULL DEFAULT 'Potrero 1',
+    PesoActualKilogramos NUMERIC(7,2) NOT NULL DEFAULT 350.00,
+    DatosBiologicosJson JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ComposicionRazaJson JSONB NOT NULL DEFAULT '{}'::jsonb,
+    EstadoSaludJson JSONB NOT NULL DEFAULT '{}'::jsonb,
+    FechaRegistro DATE NOT NULL DEFAULT CURRENT_DATE,
+    OrigenTipo VARCHAR(64) NOT NULL DEFAULT 'NacidoEnFinca',
+    OrigenLugar VARCHAR(255) NOT NULL DEFAULT 'Finca Matriz',
+    FechaIngresoOProcedencia DATE NOT NULL DEFAULT CURRENT_DATE,
+    CostoCompraLempiras NUMERIC(12,2) DEFAULT 0.00
+);
+
+CREATE TABLE IF NOT EXISTS OperacionesTraslado (
+    IdOperacion BIGSERIAL PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    IdArete VARCHAR(64) NOT NULL REFERENCES Bovinos(IdArete) ON DELETE CASCADE,
+    Origen VARCHAR(128) NOT NULL,
+    Destino VARCHAR(128) NOT NULL,
+    FechaTraslado DATE NOT NULL,
+    ProveedorTransporte VARCHAR(128) NOT NULL DEFAULT '',
+    Destinatario VARCHAR(128) NOT NULL DEFAULT '',
+    FechaEntregaEsperada DATE NOT NULL DEFAULT CURRENT_DATE
+);
+
+CREATE TABLE IF NOT EXISTS TransaccionesComerciales (
+    IdTransaccion BIGSERIAL PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    IdArete VARCHAR(64) NOT NULL REFERENCES Bovinos(IdArete) ON DELETE CASCADE,
+    TipoTransaccion VARCHAR(32) NOT NULL,
+    Precio NUMERIC(12,2) NOT NULL,
+    Fecha DATE NOT NULL,
+    ProveedorOComprador VARCHAR(128) NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS RegistrosAlimentacion (
+    IdAlimento VARCHAR(64) PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    NombreInsumo VARCHAR(128) NOT NULL,
+    TipoCategoria VARCHAR(64) NOT NULL,
+    StockDisponibleKilogramos NUMERIC(10,2) NOT NULL,
+    CostoPorKilogramo NUMERIC(8,2) NOT NULL,
+    RacionDiariaKilogramos NUMERIC(8,2) NOT NULL,
+    LoteAsignado VARCHAR(128) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ConsumosAlimentacion (
+    IdConsumo BIGSERIAL PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    IdAlimento VARCHAR(64) NOT NULL REFERENCES RegistrosAlimentacion(IdAlimento) ON DELETE CASCADE,
+    CantidadKilogramosConsumida NUMERIC(10,2) NOT NULL,
+    FechaConsumo DATE NOT NULL DEFAULT CURRENT_DATE,
+    Observaciones TEXT
+);
+
+CREATE TABLE IF NOT EXISTS RegistrosFinancierosFinca (
+    IdFinanza VARCHAR(64) PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    Tipo VARCHAR(32) NOT NULL,
+    Categoria VARCHAR(64) NOT NULL,
+    Descripcion VARCHAR(255) NOT NULL,
+    Monto NUMERIC(12,2) NOT NULL,
+    Fecha DATE NOT NULL,
+    Referencia VARCHAR(128)
+);
+
+CREATE TABLE IF NOT EXISTS RegistrosVentaLeche (
+    IdLeche VARCHAR(64) PRIMARY KEY,
+    IdSitio VARCHAR(64) NOT NULL REFERENCES Sitios(IdSitio) ON DELETE CASCADE,
+    Fecha DATE NOT NULL,
+    LitrosVendidos NUMERIC(10,2) NOT NULL,
+    PrecioPorLitro NUMERIC(8,2) NOT NULL,
+    TotalLempiras NUMERIC(12,2) NOT NULL,
+    Comprador VARCHAR(128) NOT NULL,
+    Observaciones TEXT
+);
+
+CREATE TABLE IF NOT EXISTS Configuracion (
+    Clave VARCHAR(64) PRIMARY KEY,
+    Valor TEXT NOT NULL,
+    FechaActualizacion TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS IndiceBovinosSitio ON Bovinos(IdSitio);
+CREATE INDEX IF NOT EXISTS IndiceBovinosOrigen ON Bovinos(OrigenTipo, OrigenLugar);
+CREATE INDEX IF NOT EXISTS IndiceTrasladosSitio ON OperacionesTraslado(IdSitio);
+CREATE INDEX IF NOT EXISTS IndiceFinanzasSitio ON RegistrosFinancierosFinca(IdSitio);
+`;
+
+  // 1. Obtener configuracion guardada de PostgreSQL
+  AplicacionServidor.get('/api/v1/postgres/configuracion', (_Peticion: Request, Respuesta: Response) => {
+    try {
+      const Declaracion = BaseDatos.prepare("SELECT Valor FROM Configuracion WHERE Clave = 'ConfiguracionPostgre'");
+      const Fila = Declaracion.get() as any;
+      if (Fila && Fila.Valor) {
+        return Respuesta.json(JSON.parse(Fila.Valor));
+      }
+      return Respuesta.json({
+        ConnectionString: '',
+        Host: 'localhost',
+        Port: '5432',
+        User: 'postgres',
+        Password: '',
+        Database: 'agrobovino',
+        Ssl: true,
+      });
+    } catch {
+      return Respuesta.json({});
+    }
+  });
+
+  // 2. Guardar configuracion de conexion PostgreSQL
+  AplicacionServidor.post('/api/v1/postgres/configuracion', (Peticion: Request, Respuesta: Response) => {
+    try {
+      const ConfiguracionRecibida = Peticion.body || {};
+      const ValorJson = JSON.stringify(ConfiguracionRecibida);
+      const Sentencia = BaseDatos.prepare(`
+        INSERT INTO Configuracion (Clave, Valor, FechaActualizacion)
+        VALUES ('ConfiguracionPostgre', ?, ?)
+        ON CONFLICT(Clave) DO UPDATE SET Valor = excluded.Valor, FechaActualizacion = excluded.FechaActualizacion
+      `);
+      Sentencia.run(ValorJson, new Date().toISOString());
+      return Respuesta.json({ Mensaje: 'Configuracion de PostgreSQL guardada exitosamente' });
+    } catch (ErrorGuardar: any) {
+      return Respuesta.status(500).json({ Mensaje: 'Error al guardar configuracion', Error: ErrorGuardar.message });
+    }
+  });
+
+  // 3. Probar conexion y obtener version/latencia
+  AplicacionServidor.post('/api/v1/postgres/test', async (Peticion: Request, Respuesta: Response) => {
+    const Cliente = CrearClientePostgre(Peticion.body);
+    const InicioTiempo = Date.now();
+    try {
+      await Cliente.connect();
+      const Consulta = await Cliente.query(`
+        SELECT 
+          version() AS version_completa,
+          current_database() AS nombre_bd,
+          current_user AS usuario_actual,
+          NOW() AS hora_servidor;
+      `);
+      const LatenciaMs = Date.now() - InicioTiempo;
+      await Cliente.end();
+
+      const Fila = Consulta.rows[0] || {};
+      return Respuesta.json({
+        Exito: true,
+        Mensaje: 'Conexion exitosa con base de datos PostgreSQL',
+        Version: Fila.version_completa || 'PostgreSQL desconocido',
+        BaseDatos: Fila.nombre_bd || 'Desconocida',
+        Usuario: Fila.usuario_actual || 'Desconocido',
+        HoraServidor: Fila.hora_servidor || new Date().toISOString(),
+        LatenciaMs,
+      });
+    } catch (ErrorConexion: any) {
+      try { await Cliente.end(); } catch {}
+      return Respuesta.status(400).json({
+        Exito: false,
+        Mensaje: `No se pudo conectar a PostgreSQL: ${ErrorConexion.message || 'Error de socket o credenciales inválidas'}`,
+        CodigoError: ErrorConexion.code || 'ERR_CONEXION',
+      });
+    }
+  });
+
+  // 4. Listar tablas y conteo de registros (Local vs Remoto)
+  AplicacionServidor.post('/api/v1/postgres/tablas', async (Peticion: Request, Respuesta: Response) => {
+    const Cliente = CrearClientePostgre(Peticion.body);
+    try {
+      await Cliente.connect();
+
+      // Consultar tablas existentes en esquema public
+      const TablasRemotasRes = await Cliente.query(`
+        SELECT table_name 
+        FROM information_schema.tables 
+        WHERE table_schema = 'public' AND table_type = 'BASE TABLE';
+      `);
+      const TablasEnPostgres = new Set(TablasRemotasRes.rows.map(R => R.table_name.toLowerCase()));
+
+      const TablasMonitoreadas = [
+        'Sitios',
+        'Bovinos',
+        'OperacionesTraslado',
+        'TransaccionesComerciales',
+        'RegistrosAlimentacion',
+        'ConsumosAlimentacion',
+        'RegistrosFinancierosFinca',
+        'RegistrosVentaLeche',
+        'Configuracion'
+      ];
+
+      const ResumenTablas = [];
+
+      for (const NombreTabla of TablasMonitoreadas) {
+        // Conteo local en SQLite
+        let ConteoLocal = 0;
+        try {
+          const ConteoLocalRes = BaseDatos.prepare(`SELECT COUNT(*) as Conteo FROM ${NombreTabla}`).get() as any;
+          ConteoLocal = ConteoLocalRes?.Conteo || 0;
+        } catch {
+          ConteoLocal = 0;
+        }
+
+        // Conteo remoto en PostgreSQL
+        let ConteoRemoto = 0;
+        const ExisteRemoto = TablasEnPostgres.has(NombreTabla.toLowerCase());
+
+        if (ExisteRemoto) {
+          try {
+            const ConteoRemotoRes = await Cliente.query(`SELECT COUNT(*) as conteo FROM "${NombreTabla}";`);
+            ConteoRemoto = Number(ConteoRemotoRes.rows[0]?.conteo || 0);
+          } catch {
+            ConteoRemoto = 0;
+          }
+        }
+
+        ResumenTablas.push({
+          NombreTabla,
+          ExisteRemoto,
+          ConteoLocal,
+          ConteoRemoto,
+          Diferencia: ConteoLocal - ConteoRemoto,
+        });
+      }
+
+      await Cliente.end();
+      return Respuesta.json({ Exito: true, Tablas: ResumenTablas });
+    } catch (ErrorTablas: any) {
+      try { await Cliente.end(); } catch {}
+      return Respuesta.status(500).json({
+        Exito: false,
+        Mensaje: `Error al inspeccionar tablas: ${ErrorTablas.message}`,
+      });
+    }
+  });
+
+  // 5. Esquema DDL e instalacion en PostgreSQL
+  AplicacionServidor.post('/api/v1/postgres/esquema', async (Peticion: Request, Respuesta: Response) => {
+    const { AplicarEsquema, ...Credenciales } = Peticion.body || {};
+
+    if (!AplicarEsquema) {
+      return Respuesta.json({
+        Exito: true,
+        EsquemaDdl: EsquemaDdlPostgres.trim(),
+      });
+    }
+
+    const Cliente = CrearClientePostgre(Credenciales);
+    try {
+      await Cliente.connect();
+      await Cliente.query(EsquemaDdlPostgres);
+      await Cliente.end();
+      return Respuesta.json({
+        Exito: true,
+        Mensaje: 'Esquema y tablas relacionales de AgroBovino creados exitosamente en PostgreSQL',
+      });
+    } catch (ErrorDdl: any) {
+      try { await Cliente.end(); } catch {}
+      return Respuesta.status(500).json({
+        Exito: false,
+        Mensaje: `Error al aplicar DDL en PostgreSQL: ${ErrorDdl.message}`,
+      });
+    }
+  });
+
+  // 6. Sincronizacion Bidireccional (Local <-> PostgreSQL)
+  AplicacionServidor.post('/api/v1/postgres/sincronizar', async (Peticion: Request, Respuesta: Response) => {
+    const { Direccion = 'LocalHaciaPostgres', ...Credenciales } = Peticion.body || {};
+    const Cliente = CrearClientePostgre(Credenciales);
+
+    try {
+      await Cliente.connect();
+
+      // Asegurar que las tablas existan antes de sincronizar
+      await Cliente.query(EsquemaDdlPostgres);
+
+      if (Direccion === 'LocalHaciaPostgres') {
+        // 1. Sincronizar Sitios
+        const SitiosLocales = BaseDatos.prepare('SELECT * FROM Sitios').all() as any[];
+        for (const Sitio of SitiosLocales) {
+          await Cliente.query(`
+            INSERT INTO Sitios (IdSitio, NombreSitio, UbicacionGeografica, SuperficieHectareas, FechaCreacion)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (IdSitio) DO UPDATE SET
+              NombreSitio = EXCLUDED.NombreSitio,
+              UbicacionGeografica = EXCLUDED.UbicacionGeografica,
+              SuperficieHectareas = EXCLUDED.SuperficieHectareas;
+          `, [Sitio.IdSitio, Sitio.NombreSitio, Sitio.UbicacionGeografica || '', Number(Sitio.SuperficieHectareas) || 0, Sitio.FechaCreacion]);
+        }
+
+        // 2. Sincronizar Bovinos
+        const BovinosLocales = BaseDatos.prepare('SELECT * FROM Bovinos').all() as any[];
+        for (const Bov of BovinosLocales) {
+          const BiologicosJson = Bov.DatosBiologicosJson || '{}';
+          const RazaJson = Bov.ComposicionRazaJson || '{}';
+          const SaludJson = Bov.EstadoSaludJson || '{}';
+          await Cliente.query(`
+            INSERT INTO Bovinos (
+              IdArete, IdSitio, NombreApodo, UbicacionCorral, PesoActualKilogramos, 
+              DatosBiologicosJson, ComposicionRazaJson, EstadoSaludJson, FechaRegistro,
+              OrigenTipo, OrigenLugar, FechaIngresoOProcedencia, CostoCompraLempiras
+            )
+            VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9, $10, $11, $12, $13)
+            ON CONFLICT (IdArete) DO UPDATE SET
+              IdSitio = EXCLUDED.IdSitio,
+              NombreApodo = EXCLUDED.NombreApodo,
+              UbicacionCorral = EXCLUDED.UbicacionCorral,
+              PesoActualKilogramos = EXCLUDED.PesoActualKilogramos,
+              DatosBiologicosJson = EXCLUDED.DatosBiologicosJson,
+              ComposicionRazaJson = EXCLUDED.ComposicionRazaJson,
+              EstadoSaludJson = EXCLUDED.EstadoSaludJson,
+              OrigenTipo = EXCLUDED.OrigenTipo,
+              OrigenLugar = EXCLUDED.OrigenLugar,
+              FechaIngresoOProcedencia = EXCLUDED.FechaIngresoOProcedencia,
+              CostoCompraLempiras = EXCLUDED.CostoCompraLempiras;
+          `, [
+            Bov.IdArete,
+            Bov.IdSitio || 'SITIO-01',
+            Bov.NombreApodo || null,
+            Bov.UbicacionCorral || 'Potrero 1',
+            Number(Bov.PesoActualKilogramos) || 350,
+            BiologicosJson,
+            RazaJson,
+            SaludJson,
+            Bov.FechaRegistro || new Date().toISOString().split('T')[0],
+            Bov.OrigenTipo || 'NacidoEnFinca',
+            Bov.OrigenLugar || 'Finca Matriz',
+            Bov.FechaIngresoOProcedencia || Bov.FechaRegistro || new Date().toISOString().split('T')[0],
+            Number(Bov.CostoCompraLempiras) || 0
+          ]);
+        }
+
+        // 3. Sincronizar Finanzas de la Finca
+        const FinanzasLocales = BaseDatos.prepare('SELECT * FROM RegistrosFinancierosFinca').all() as any[];
+        for (const Fin of FinanzasLocales) {
+          await Cliente.query(`
+            INSERT INTO RegistrosFinancierosFinca (IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (IdFinanza) DO UPDATE SET
+              Tipo = EXCLUDED.Tipo,
+              Categoria = EXCLUDED.Categoria,
+              Descripcion = EXCLUDED.Descripcion,
+              Monto = EXCLUDED.Monto,
+              Fecha = EXCLUDED.Fecha,
+              Referencia = EXCLUDED.Referencia;
+          `, [Fin.IdFinanza, Fin.IdSitio || 'SITIO-01', Fin.Tipo, Fin.Categoria, Fin.Descripcion, Number(Fin.Monto) || 0, Fin.Fecha, Fin.Referencia || '']);
+        }
+
+        // 4. Sincronizar Venta de Leche
+        const LecheLocales = BaseDatos.prepare('SELECT * FROM RegistrosVentaLeche').all() as any[];
+        for (const Leche of LecheLocales) {
+          await Cliente.query(`
+            INSERT INTO RegistrosVentaLeche (IdLeche, IdSitio, Fecha, LitrosVendidos, PrecioPorLitro, TotalLempiras, Comprador, Observaciones)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (IdLeche) DO UPDATE SET
+              Fecha = EXCLUDED.Fecha,
+              LitrosVendidos = EXCLUDED.LitrosVendidos,
+              PrecioPorLitro = EXCLUDED.PrecioPorLitro,
+              TotalLempiras = EXCLUDED.TotalLempiras,
+              Comprador = EXCLUDED.Comprador,
+              Observaciones = EXCLUDED.Observaciones;
+          `, [Leche.IdLeche, Leche.IdSitio || 'SITIO-01', Leche.Fecha, Number(Leche.LitrosVendidos) || 0, Number(Leche.PrecioPorLitro) || 0, Number(Leche.TotalLempiras) || 0, Leche.Comprador || '', Leche.Observaciones || '']);
+        }
+
+        await Cliente.end();
+        return Respuesta.json({
+          Exito: true,
+          Mensaje: 'Datos locales sincronizados exitosamente a PostgreSQL',
+          Detalle: {
+            Sitios: SitiosLocales.length,
+            Bovinos: BovinosLocales.length,
+            Finanzas: FinanzasLocales.length,
+            VentaLeche: LecheLocales.length,
+          },
+        });
+      } else {
+        // PostgresHaciaLocal
+        const SitiosRemotos = await Cliente.query('SELECT * FROM Sitios');
+        const InsertarSitio = BaseDatos.prepare(`
+          INSERT INTO Sitios (IdSitio, NombreSitio, UbicacionGeografica, SuperficieHectareas, FechaCreacion)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(IdSitio) DO UPDATE SET
+            NombreSitio = excluded.NombreSitio,
+            UbicacionGeografica = excluded.UbicacionGeografica,
+            SuperficieHectareas = excluded.SuperficieHectareas
+        `);
+        for (const S of SitiosRemotos.rows) {
+          InsertarSitio.run(S.idsitio || S.IdSitio, S.nombresitio || S.NombreSitio, S.ubicaciongeografica || S.UbicacionGeografica || '', Number(S.superficiehectareas || S.SuperficieHectareas) || 0, S.fechacreacion || S.FechaCreacion || new Date().toISOString().split('T')[0]);
+        }
+
+        const BovinosRemotos = await Cliente.query('SELECT * FROM Bovinos');
+        const InsertarBovino = BaseDatos.prepare(`
+          INSERT INTO Bovinos (
+            IdArete, IdSitio, NombreApodo, UbicacionCorral, PesoActualKilogramos, 
+            DatosBiologicosJson, ComposicionRazaJson, EstadoSaludJson, FechaRegistro,
+            OrigenTipo, OrigenLugar, FechaIngresoOProcedencia, CostoCompraLempiras
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(IdArete) DO UPDATE SET
+            IdSitio = excluded.IdSitio,
+            NombreApodo = excluded.NombreApodo,
+            UbicacionCorral = excluded.UbicacionCorral,
+            PesoActualKilogramos = excluded.PesoActualKilogramos,
+            DatosBiologicosJson = excluded.DatosBiologicosJson,
+            ComposicionRazaJson = excluded.ComposicionRazaJson,
+            EstadoSaludJson = excluded.EstadoSaludJson,
+            OrigenTipo = excluded.OrigenTipo,
+            OrigenLugar = excluded.OrigenLugar,
+            FechaIngresoOProcedencia = excluded.FechaIngresoOProcedencia,
+            CostoCompraLempiras = excluded.CostoCompraLempiras
+        `);
+        for (const B of BovinosRemotos.rows) {
+          const Arete = B.idarete || B.IdArete;
+          const Sitio = B.idsitio || B.IdSitio || 'SITIO-01';
+          const Apodo = B.nombreapodo || B.NombreApodo || null;
+          const Corral = B.ubicacioncorral || B.UbicacionCorral || 'Potrero 1';
+          const Peso = Number(B.pesoactualkilogramos || B.PesoActualKilogramos) || 350;
+          const Bio = typeof B.datosbiologicosjson === 'object' ? JSON.stringify(B.datosbiologicosjson) : (B.datosbiologicosjson || '{}');
+          const Raza = typeof B.composicionrazajson === 'object' ? JSON.stringify(B.composicionrazajson) : (B.composicionrazajson || '{}');
+          const Salud = typeof B.estadosaludjson === 'object' ? JSON.stringify(B.estadosaludjson) : (B.estadosaludjson || '{}');
+          const FechaReg = B.fecharegistro || B.FechaRegistro || new Date().toISOString().split('T')[0];
+          const TipoOri = B.origentipo || B.OrigenTipo || 'NacidoEnFinca';
+          const LugarOri = B.origenlugar || B.OrigenLugar || 'Finca Matriz';
+          const FechaOri = B.fechaingresooprocedencia || B.FechaIngresoOProcedencia || FechaReg;
+          const Costo = Number(B.costocompralempiras || B.CostoCompraLempiras) || 0;
+
+          InsertarBovino.run(Arete, Sitio, Apodo, Corral, Peso, Bio, Raza, Salud, FechaReg, TipoOri, LugarOri, FechaOri, Costo);
+        }
+
+        await Cliente.end();
+        return Respuesta.json({
+          Exito: true,
+          Mensaje: 'Datos de PostgreSQL importados a base de datos local exitosamente',
+          Detalle: {
+            Sitios: SitiosRemotos.rows.length,
+            Bovinos: BovinosRemotos.rows.length,
+          },
+        });
+      }
+    } catch (ErrorSync: any) {
+      try { await Cliente.end(); } catch {}
+      return Respuesta.status(500).json({
+        Exito: false,
+        Mensaje: `Error en la sincronizacion con PostgreSQL: ${ErrorSync.message}`,
+      });
+    }
+  });
+
+  // 7. Generar Respaldo SQL completo para PostgreSQL
+  AplicacionServidor.post('/api/v1/postgres/respaldo-sql', (_Peticion: Request, Respuesta: Response) => {
+    try {
+      const SitiosFilas = BaseDatos.prepare('SELECT * FROM Sitios').all() as any[];
+      const BovinosFilas = BaseDatos.prepare('SELECT * FROM Bovinos').all() as any[];
+      const FinanzasFilas = BaseDatos.prepare('SELECT * FROM RegistrosFinancierosFinca').all() as any[];
+      const LecheFilas = BaseDatos.prepare('SELECT * FROM RegistrosVentaLeche').all() as any[];
+
+      let ScriptSql = `-- AgroBovino - Volcado de Respaldo para PostgreSQL\n`;
+      ScriptSql += `-- Fecha de Generacion: ${new Date().toISOString()}\n\n`;
+      ScriptSql += EsquemaDdlPostgres.trim() + '\n\n';
+
+      // Insertar Sitios
+      if (SitiosFilas.length > 0) {
+        ScriptSql += `-- 1. Insercion de Sitios\n`;
+        for (const S of SitiosFilas) {
+          const Nombre = S.NombreSitio.replace(/'/g, "''");
+          const Ubic = (S.UbicacionGeografica || '').replace(/'/g, "''");
+          ScriptSql += `INSERT INTO Sitios (IdSitio, NombreSitio, UbicacionGeografica, SuperficieHectareas, FechaCreacion) VALUES ('${S.IdSitio}', '${Nombre}', '${Ubic}', ${Number(S.SuperficieHectareas) || 0}, '${S.FechaCreacion}') ON CONFLICT (IdSitio) DO NOTHING;\n`;
+        }
+        ScriptSql += '\n';
+      }
+
+      // Insertar Bovinos
+      if (BovinosFilas.length > 0) {
+        ScriptSql += `-- 2. Insercion de Bovinos con Procedencia\n`;
+        for (const B of BovinosFilas) {
+          const Apodo = B.NombreApodo ? `'${B.NombreApodo.replace(/'/g, "''")}'` : 'NULL';
+          const Corral = (B.UbicacionCorral || 'Potrero 1').replace(/'/g, "''");
+          const Bio = (B.DatosBiologicosJson || '{}').replace(/'/g, "''");
+          const Raza = (B.ComposicionRazaJson || '{}').replace(/'/g, "''");
+          const Salud = (B.EstadoSaludJson || '{}').replace(/'/g, "''");
+          const TipoOri = (B.OrigenTipo || 'NacidoEnFinca').replace(/'/g, "''");
+          const LugarOri = (B.OrigenLugar || 'Finca Matriz').replace(/'/g, "''");
+          const FechaOri = B.FechaIngresoOProcedencia || B.FechaRegistro || new Date().toISOString().split('T')[0];
+          const Costo = Number(B.CostoCompraLempiras) || 0;
+
+          ScriptSql += `INSERT INTO Bovinos (IdArete, IdSitio, NombreApodo, UbicacionCorral, PesoActualKilogramos, DatosBiologicosJson, ComposicionRazaJson, EstadoSaludJson, FechaRegistro, OrigenTipo, OrigenLugar, FechaIngresoOProcedencia, CostoCompraLempiras) VALUES ('${B.IdArete}', '${B.IdSitio || 'SITIO-01'}', ${Apodo}, '${Corral}', ${Number(B.PesoActualKilogramos) || 350}, '${Bio}'::jsonb, '${Raza}'::jsonb, '${Salud}'::jsonb, '${B.FechaRegistro}', '${TipoOri}', '${LugarOri}', '${FechaOri}', ${Costo}) ON CONFLICT (IdArete) DO NOTHING;\n`;
+        }
+        ScriptSql += '\n';
+      }
+
+      // Insertar Finanzas
+      if (FinanzasFilas.length > 0) {
+        ScriptSql += `-- 3. Insercion de Finanzas Ganaderas\n`;
+        for (const F of FinanzasFilas) {
+          const Desc = F.Descripcion.replace(/'/g, "''");
+          const Ref = (F.Referencia || '').replace(/'/g, "''");
+          ScriptSql += `INSERT INTO RegistrosFinancierosFinca (IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia) VALUES ('${F.IdFinanza}', '${F.IdSitio || 'SITIO-01'}', '${F.Tipo}', '${F.Categoria}', '${Desc}', ${Number(F.Monto) || 0}, '${F.Fecha}', '${Ref}') ON CONFLICT (IdFinanza) DO NOTHING;\n`;
+        }
+        ScriptSql += '\n';
+      }
+
+      const TotalRegistros = SitiosFilas.length + BovinosFilas.length + FinanzasFilas.length + LecheFilas.length;
+
+      return Respuesta.json({
+        Exito: true,
+        ScriptSql,
+        TotalRegistros,
+        Fecha: new Date().toISOString(),
+      });
+    } catch (ErrorRespaldo: any) {
+      return Respuesta.status(500).json({ Exito: false, Mensaje: `Error al generar respaldo SQL: ${ErrorRespaldo.message}` });
+    }
+  });
+
+  // 8. Restaurar Script SQL en PostgreSQL
+  AplicacionServidor.post('/api/v1/postgres/restaurar-sql', async (Peticion: Request, Respuesta: Response) => {
+    const { ScriptSql, ...Credenciales } = Peticion.body || {};
+
+    if (!ScriptSql || !String(ScriptSql).trim()) {
+      return Respuesta.status(400).json({ Exito: false, Mensaje: 'El contenido del Script SQL no puede estar vacio' });
+    }
+
+    const Cliente = CrearClientePostgre(Credenciales);
+    try {
+      await Cliente.connect();
+      await Cliente.query(String(ScriptSql));
+      await Cliente.end();
+
+      return Respuesta.json({
+        Exito: true,
+        Mensaje: 'Script SQL ejecutado y restaurado exitosamente en PostgreSQL',
+      });
+    } catch (ErrorRestaurar: any) {
+      try { await Cliente.end(); } catch {}
+      return Respuesta.status(500).json({
+        Exito: false,
+        Mensaje: `Error al ejecutar script SQL en PostgreSQL: ${ErrorRestaurar.message}`,
       });
     }
   });

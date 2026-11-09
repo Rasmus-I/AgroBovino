@@ -2,13 +2,22 @@
 // Reglas: PascalCase estricto, sin guiones bajos, sin tildes
 
 import React, { useState } from 'react';
-import { Wheat, Plus, Package, AlertTriangle, Check } from 'lucide-react';
+import { Wheat, Plus, Package, AlertTriangle, Check, Trash2 } from 'lucide-react';
 
 export function ControlAlimentacion({
-  Alimentos = [],
+  Alimentos: AlimentosProp,
+  Insumos: InsumosProp,
   AlRegistrarInsumo,
   AlRegistrarConsumo,
+  AlEliminarInsumo,
+  UsuarioActual,
+  SimboloMoneda = 'L',
 }) {
+  const EsAdministrador = !UsuarioActual || ['Administrador', 'Ganadero'].includes(UsuarioActual?.RolUsuario);
+  const Alimentos = (Array.isArray(AlimentosProp) && AlimentosProp.length > 0)
+    ? AlimentosProp
+    : (Array.isArray(InsumosProp) ? InsumosProp : (Array.isArray(AlimentosProp) ? AlimentosProp : []));
+
   const [MostrarFormInsumo, EstablecerMostrarFormInsumo] = useState(false);
   const [IdAlimento, EstablecerIdAlimento] = useState('');
   const [NombreInsumo, EstablecerNombreInsumo] = useState('');
@@ -22,39 +31,62 @@ export function ControlAlimentacion({
   const [InsumoSeleccionadoParaConsumo, EstablecerInsumoParaConsumo] = useState(null);
   const [CantidadConsumo, EstablecerCantidadConsumo] = useState(50);
 
-  const TotalStock = Alimentos.reduce((Acc, Item) => Acc + Item.StockDisponibleKilogramos, 0);
+  const TotalStock = Alimentos.reduce((Acc, Item) => Acc + Number(Item.StockDisponibleKilogramos || 0), 0);
   const CostoDiarioTotal = Alimentos.reduce(
-    (Acc, Item) => Acc + Item.RacionDiariaKilogramos * Item.CostoPorKilogramo,
+    (Acc, Item) => Acc + (Number(Item.RacionDiariaKilogramos || 0) * Number(Item.CostoPorKilogramo || 0)),
     0
   );
 
-  const GuardarNuevoInsumo = (e) => {
+  const GuardarNuevoInsumo = async (e) => {
     e.preventDefault();
-    if (!NombreInsumo) return;
+    if (!NombreInsumo || !NombreInsumo.trim()) {
+      alert('Por favor, ingrese el nombre del insumo de alimentación');
+      return;
+    }
 
-    const GeneradorId = IdAlimento.trim() || `ALM-${Math.floor(100 + Math.random() * 900)}`;
+    const GeneradorId = (IdAlimento && typeof IdAlimento === 'string' && IdAlimento.trim())
+      ? IdAlimento.trim().toUpperCase()
+      : `ALM-${Date.now().toString(36).toUpperCase()}`;
+
+    const StockFinal = Math.max(0, Number(StockKilogramos) || 0);
+    const CostoFinal = Math.max(0, Number(CostoPorKg) || 0);
+    const RacionFinal = Math.max(0, Number(RacionDiaria) || 0);
 
     const NuevoInsumo = {
       IdAlimento: GeneradorId,
-      NombreInsumo,
-      TipoCategoria,
-      StockDisponibleKilogramos: Number(StockKilogramos),
-      CostoPorKilogramo: Number(CostoPorKg),
-      RacionDiariaKilogramos: Number(RacionDiaria),
-      LoteAsignado,
-      CostoDiarioCalculado: Number((RacionDiaria * CostoPorKg).toFixed(2)),
+      NombreInsumo: NombreInsumo.trim(),
+      TipoCategoria: TipoCategoria || 'Forraje',
+      StockDisponibleKilogramos: StockFinal,
+      CostoPorKilogramo: CostoFinal,
+      RacionDiariaKilogramos: RacionFinal,
+      LoteAsignado: (LoteAsignado && LoteAsignado.trim()) ? LoteAsignado.trim() : 'Lote General 1',
+      CostoDiarioCalculado: Number((RacionFinal * CostoFinal).toFixed(2)),
     };
 
-    AlRegistrarInsumo(NuevoInsumo);
-    EstablecerMostrarFormInsumo(false);
-    EstablecerNombreInsumo('');
+    try {
+      if (AlRegistrarInsumo) {
+        await AlRegistrarInsumo(NuevoInsumo);
+      }
+      EstablecerMostrarFormInsumo(false);
+      EstablecerNombreInsumo('');
+      EstablecerIdAlimento('');
+      EstablecerTipoCategoria('Forraje');
+      EstablecerStockKilogramos(5000);
+      EstablecerCostoPorKg(3.5);
+      EstablecerRacionDiaria(10);
+      EstablecerLoteAsignado('Lote General 1');
+    } catch (Err) {
+      console.error('Error al guardar el insumo:', Err);
+      alert('Error al registrar el insumo de alimentación.');
+    }
   };
 
   const ConfirmarConsumo = (e) => {
     e.preventDefault();
-    if (!InsumoSeleccionadoParaConsumo || CantidadConsumo <= 0) return;
+    const CantidadFinal = Math.max(0, Number(CantidadConsumo) || 0);
+    if (!InsumoSeleccionadoParaConsumo || CantidadFinal <= 0) return;
 
-    AlRegistrarConsumo(InsumoSeleccionadoParaConsumo, Number(CantidadConsumo));
+    AlRegistrarConsumo(InsumoSeleccionadoParaConsumo, CantidadFinal);
     EstablecerInsumoParaConsumo(null);
     EstablecerCantidadConsumo(50);
   };
@@ -78,7 +110,7 @@ export function ControlAlimentacion({
         <div>
           <span className="text-xs text-slate-500">Costo Diario de Racion Hato</span>
           <div className="text-2xl font-bold font-mono tabular-nums text-indigo-700">
-            ${CostoDiarioTotal.toFixed(2)}
+            {SimboloMoneda} {CostoDiarioTotal.toFixed(2)}
           </div>
           <span className="text-[11px] text-slate-400">Gasto Operativo Estimado / Dia</span>
         </div>
@@ -134,8 +166,18 @@ export function ControlAlimentacion({
               <label className="block text-slate-600 text-[11px] mb-1">Stock Inicial (kg):</label>
               <input
                 type="number"
+                min="0"
                 value={StockKilogramos}
-                onChange={e => EstablecerStockKilogramos(Number(e.target.value))}
+                onKeyDown={e => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }}
+                onChange={e => {
+                  const Val = e.target.value;
+                  if (Val === '') {
+                    EstablecerStockKilogramos('');
+                  } else {
+                    const Num = parseFloat(Val);
+                    EstablecerStockKilogramos(!isNaN(Num) ? Math.max(0, Num) : 0);
+                  }
+                }}
                 className="w-full p-1.5 border border-slate-300 rounded text-xs font-mono"
                 required
               />
@@ -145,8 +187,18 @@ export function ControlAlimentacion({
               <input
                 type="number"
                 step="0.01"
+                min="0"
                 value={CostoPorKg}
-                onChange={e => EstablecerCostoPorKg(Number(e.target.value))}
+                onKeyDown={e => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }}
+                onChange={e => {
+                  const Val = e.target.value;
+                  if (Val === '') {
+                    EstablecerCostoPorKg('');
+                  } else {
+                    const Num = parseFloat(Val);
+                    EstablecerCostoPorKg(!isNaN(Num) ? Math.max(0, Num) : 0);
+                  }
+                }}
                 className="w-full p-1.5 border border-slate-300 rounded text-xs font-mono"
                 required
               />
@@ -158,8 +210,18 @@ export function ControlAlimentacion({
               <input
                 type="number"
                 step="0.1"
+                min="0"
                 value={RacionDiaria}
-                onChange={e => EstablecerRacionDiaria(Number(e.target.value))}
+                onKeyDown={e => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }}
+                onChange={e => {
+                  const Val = e.target.value;
+                  if (Val === '') {
+                    EstablecerRacionDiaria('');
+                  } else {
+                    const Num = parseFloat(Val);
+                    EstablecerRacionDiaria(!isNaN(Num) ? Math.max(0, Num) : 0);
+                  }
+                }}
                 className="w-full p-1.5 border border-slate-300 rounded text-xs font-mono"
                 required
               />
@@ -203,8 +265,18 @@ export function ControlAlimentacion({
               <label className="block text-slate-700 text-[11px] mb-1">Kilogramos Servidos al Ganado:</label>
               <input
                 type="number"
+                min="0"
                 value={CantidadConsumo}
-                onChange={e => EstablecerCantidadConsumo(Number(e.target.value))}
+                onKeyDown={e => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }}
+                onChange={e => {
+                  const Val = e.target.value;
+                  if (Val === '') {
+                    EstablecerCantidadConsumo('');
+                  } else {
+                    const Num = parseFloat(Val);
+                    EstablecerCantidadConsumo(!isNaN(Num) ? Math.max(0, Num) : 0);
+                  }
+                }}
                 className="p-1.5 border border-slate-300 rounded font-mono text-xs w-36 bg-white"
                 required
               />
@@ -228,7 +300,8 @@ export function ControlAlimentacion({
 
       {/* Tabla de Raciones y Stock */}
       <div className="bg-white rounded border border-slate-200 overflow-hidden">
-        <table className="w-full text-left border-collapse text-xs">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-100/80 text-slate-600 border-b border-slate-200 font-semibold uppercase text-[11px]">
               <th className="py-2.5 px-3">Identificador</th>
@@ -242,13 +315,18 @@ export function ControlAlimentacion({
               <th className="py-2.5 px-3 text-right">Accion</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
-            {Alimentos.map(Item => {
+          <tbody className="divide-y divide-slate-200">
+            {Alimentos.map((Item, Indice) => {
               const StockBajo = Item.StockDisponibleKilogramos < 1500;
               const CostoDiario = Number((Item.RacionDiariaKilogramos * Item.CostoPorKilogramo).toFixed(2));
+              const EsFilaAzul = Indice % 2 === 1;
 
               return (
-                <tr key={Item.IdAlimento} className="hover:bg-slate-50 transition-colors">
+                <tr
+                  key={Item.IdAlimento}
+                  style={{ backgroundColor: EsFilaAzul ? '#b3e5fc' : '#FFFFFF' }}
+                  className={`transition-colors ${EsFilaAzul ? 'hover:bg-[#9fe3fb]' : 'hover:bg-slate-50'}`}
+                >
                   <td className="py-2.5 px-3 font-mono font-bold text-slate-900 tabular-nums">
                     {Item.IdAlimento}
                   </td>
@@ -265,7 +343,7 @@ export function ControlAlimentacion({
                     </span>
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono text-slate-600 tabular-nums">
-                    ${Item.CostoPorKilogramo.toFixed(2)}
+                    {SimboloMoneda} {Item.CostoPorKilogramo.toFixed(2)}
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono font-medium text-slate-800 tabular-nums">
                     {Item.RacionDiariaKilogramos} kg/dia
@@ -274,21 +352,38 @@ export function ControlAlimentacion({
                     {Item.LoteAsignado}
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700 tabular-nums">
-                    ${CostoDiario}
+                    {SimboloMoneda} {CostoDiario.toFixed(2)}
                   </td>
                   <td className="py-2.5 px-3 text-right">
-                    <button
-                      onClick={() => EstablecerInsumoParaConsumo(Item.IdAlimento)}
-                      className="px-2 py-1 text-[11px] font-medium text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 border border-indigo-200 rounded transition-colors whitespace-nowrap cursor-pointer"
-                    >
-                      Registrar Consumo
-                    </button>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        onClick={() => EstablecerInsumoParaConsumo(Item.IdAlimento)}
+                        className="px-2 py-1 text-[11px] font-medium text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 border border-indigo-200 rounded transition-colors whitespace-nowrap cursor-pointer"
+                      >
+                        Registrar Consumo
+                      </button>
+                      {AlEliminarInsumo && EsAdministrador && (
+                        <button
+                          onClick={async () => {
+                            if (window.confirm(`¿Desea eliminar / descartar el insumo "${Item.NombreInsumo}" (${Item.IdAlimento})?`)) {
+                              await AlEliminarInsumo(Item.IdAlimento);
+                            }
+                          }}
+                          className="px-2 py-1 text-[11px] font-medium text-rose-700 hover:text-white hover:bg-rose-600 border border-rose-200 rounded transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                          title="Eliminar o descartar insumo de alimentación"
+                        >
+                          <Trash2 className="w-3 h-3 text-rose-600 hover:text-white" />
+                          <span>Descartar</span>
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

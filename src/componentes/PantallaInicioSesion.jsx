@@ -51,10 +51,11 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
     EstablecerProcesando(true);
 
     try {
-      const TerminoFinal = IdentificadorAcceso.trim() || 'admin';
+      const TerminoFinal = IdentificadorAcceso.trim() || 'admin@finca.com';
       const Usuario = await ClienteApiRest.IniciarSesion(TerminoFinal, Clave);
 
-      // Si es una cuenta de tipo Ganadero o Administrador sin clave asignada, pedir que asigne una
+      // Si es la cuenta Administrador y por defecto no tiene contrasena configurada,
+      // pedirle al usuario que asigne una contrasena:
       if (['Administrador', 'Ganadero'].includes(Usuario.RolUsuario) && !Usuario.TieneClaveConfigurada) {
         EstablecerUsuarioAdminPendiente(Usuario);
         EstablecerClaveAdminNueva('');
@@ -64,7 +65,7 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
         return;
       }
 
-      AlAutenticar(Usuario);
+      AlAutenticar(Usuario, IdSitioAsignado);
     } catch (ErrorInicio) {
       EstablecerErrorMensaje(ErrorInicio.message || 'Error al iniciar sesion');
     } finally {
@@ -72,34 +73,34 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
     }
   };
 
-  // Flujo: Entrar como Administrador / Ganadero
+  // Flujo: Entrar como Administrador (admin@finca.com, por default sin contrasena, pide asignar una)
   const ManejarAccesoAdminDirecto = async () => {
     EstablecerErrorMensaje('');
     EstablecerProcesando(true);
 
     try {
-      const IdIntentar = IdentificadorAcceso.trim() || 'admin';
+      // 1. Si el usuario ya escribio una clave en el formulario, intentar con esa clave
       const ClaveEscrita = Clave.trim();
       if (ClaveEscrita) {
-        const Usuario = await ClienteApiRest.IniciarSesion(IdIntentar, ClaveEscrita);
-        AlAutenticar(Usuario);
+        const Usuario = await ClienteApiRest.IniciarSesion('admin@finca.com', ClaveEscrita);
+        AlAutenticar(Usuario, IdSitioAsignado);
         return;
       }
 
-      // Intentar ingresar con la cuenta solicitada o admin
+      // 2. Intentar ingresar con la cuenta por defecto (sin contrasena)
       let UsuarioAdmin;
       try {
-        UsuarioAdmin = await ClienteApiRest.IniciarSesion(IdIntentar, '');
+        UsuarioAdmin = await ClienteApiRest.IniciarSesion('admin@finca.com', '');
       } catch (ErrorClave) {
         if (ErrorClave.message?.toLowerCase().includes('contrasena incorrecta')) {
-          EstablecerErrorMensaje(`La cuenta "${IdIntentar}" requiere contrasena. Ingrésela en el formulario.`);
-          EstablecerIdentificadorAcceso(IdIntentar);
+          EstablecerErrorMensaje('La cuenta de Administrador ya tiene una contrasena asignada. Por favor ingrese su contrasena en el campo correspondiente.');
+          EstablecerIdentificadorAcceso('admin@finca.com');
           return;
         }
         throw ErrorClave;
       }
 
-      // Si la cuenta por default no tiene contrasena, pedir que le ponga una:
+      // 3. Si la cuenta por default no tiene contrasena, pedirle al usuario que le ponga una:
       if (!UsuarioAdmin.TieneClaveConfigurada) {
         EstablecerUsuarioAdminPendiente(UsuarioAdmin);
         EstablecerClaveAdminNueva('');
@@ -107,10 +108,10 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
         EstablecerErrorClaveAdmin('');
         EstablecerMostrarModalClaveAdmin(true);
       } else {
-        AlAutenticar(UsuarioAdmin);
+        AlAutenticar(UsuarioAdmin, IdSitioAsignado);
       }
     } catch (ErrorAdmin) {
-      EstablecerErrorMensaje(ErrorAdmin.message || 'No fue posible ingresar');
+      EstablecerErrorMensaje(ErrorAdmin.message || 'No fue posible ingresar como Administrador');
     } finally {
       EstablecerProcesando(false);
     }
@@ -149,7 +150,7 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
         ...UsuarioAdminPendiente,
         ...UsuarioActualizado,
         TieneClaveConfigurada: true,
-      });
+      }, IdSitioAsignado);
     } catch (ErrorGuardar) {
       EstablecerErrorClaveAdmin(ErrorGuardar.message || 'Error al guardar la nueva contrasena');
     } finally {
@@ -161,7 +162,7 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
   const ManejarContinuarSinClaveAdmin = () => {
     EstablecerMostrarModalClaveAdmin(false);
     if (UsuarioAdminPendiente) {
-      AlAutenticar(UsuarioAdminPendiente);
+      AlAutenticar(UsuarioAdminPendiente, IdSitioAsignado);
     }
   };
 
@@ -284,7 +285,7 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
                     type="text"
                     value={IdentificadorAcceso}
                     onChange={(E) => EstablecerIdentificadorAcceso(E.target.value)}
-                    placeholder="usuario@ejemplo.com"
+                    placeholder="usuario@finca.com"
                     className="w-full pl-9 pr-3 py-2 border border-slate-300 text-xs focus:outline-none focus:border-emerald-600 bg-slate-50 focus:bg-white"
                   />
                 </div>
@@ -307,6 +308,30 @@ export function PantallaInicioSesion({ AlAutenticar, SitiosDisponibles = [] }) {
                 <p className="text-[10px] text-slate-500 mt-1">
                   * Si accede por primera vez como Administrador, no se requiere contrasena.
                 </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                  <Building className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Finca / Ubicación a Ingresar</span>
+                </label>
+                <div className="relative">
+                  <Building className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <select
+                    value={IdSitioAsignado}
+                    onChange={(E) => EstablecerIdSitioAsignado(E.target.value)}
+                    className="w-full pl-9 pr-3 py-2 border border-slate-300 text-xs font-bold text-slate-900 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-600 rounded cursor-pointer"
+                  >
+                    <option value="TODOS" className="text-emerald-700 font-bold">
+                      Todas las Fincas (Consolidado General)
+                    </option>
+                    {SitiosDisponibles.map((Sitio) => (
+                      <option key={Sitio.IdSitio} value={Sitio.IdSitio}>
+                        {Sitio.NombreSitio} ({Sitio.IdSitio})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="pt-2 space-y-2">
