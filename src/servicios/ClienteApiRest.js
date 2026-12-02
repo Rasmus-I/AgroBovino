@@ -1,6 +1,14 @@
 // AgroBovino - Cliente de Comunicacion con API REST Local y Supabase Cloud
 // Reglas de Codificacion NASA: PascalCase estricto, sin guiones bajos, sin tildes, espanol tecnico
 
+import {
+  SitioDemostrativo,
+  BovinosDemostrativos,
+  AlimentosDemostrativos,
+  FinanzasDemostrativas,
+  VentasLecheDemostrativas,
+} from '../constantes/DatosFincaDemostrativa.js';
+
 const ClaveAlmacenamientoLocal = 'AgroBovinoDatosCliente';
 const ClaveAlmacenamientoSesion = 'AgroBovinoSesionUsuario';
 const ClaveAlmacenamientoSitio = 'AgroBovinoSitioActivo';
@@ -22,7 +30,19 @@ function ObtenerDatosRespaldoLocal() {
   try {
     const Serializado = localStorage.getItem(ClaveAlmacenamientoLocal);
     if (Serializado) {
-      return JSON.parse(Serializado);
+      const Datos = JSON.parse(Serializado);
+      // Asegurar que la finca demostrativa exista siempre
+      if (Datos && Array.isArray(Datos.Sitios) && !Datos.Sitios.some(S => S.IdSitio === SitioDemostrativo.IdSitio)) {
+        Datos.Sitios.push(SitioDemostrativo);
+        if (Array.isArray(Datos.Bovinos)) {
+          Datos.Bovinos.push(...BovinosDemostrativos);
+        }
+        if (Array.isArray(Datos.Alimentos)) {
+          Datos.Alimentos.push(...AlimentosDemostrativos);
+        }
+        GuardarDatosRespaldoLocal(Datos);
+      }
+      return Datos;
     }
   } catch (ErrorLocal) {
     console.warn('Almacenamiento local no disponible:', ErrorLocal);
@@ -44,6 +64,7 @@ function ObtenerDatosRespaldoLocal() {
         SuperficieHectareas: 180.0,
         FechaCreacion: '2023-03-15',
       },
+      SitioDemostrativo,
     ],
     Usuarios: [
       {
@@ -187,6 +208,7 @@ function ObtenerDatosRespaldoLocal() {
         ListaTraslados: [],
         ListaTransacciones: [],
       },
+      ...BovinosDemostrativos,
     ],
     Alimentos: [
       {
@@ -222,6 +244,7 @@ function ObtenerDatosRespaldoLocal() {
         LoteAsignado: 'Lote Engorde Norte',
         CostoDiarioCalculado: 32.0,
       },
+      ...AlimentosDemostrativos,
     ],
     OperacionesTraslado: [],
     TransaccionesComerciales: [],
@@ -263,9 +286,47 @@ export const ClienteApiRest = {
 
   CerrarSesion() {
     try {
+      const Usuario = this.ObtenerUsuarioSesion();
+      if (Usuario?.TokenSesion) {
+        fetch('/api/v1/autenticacion/cerrarsesion', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ TokenSesion: Usuario.TokenSesion }),
+        }).catch(() => {});
+      }
       localStorage.removeItem(ClaveAlmacenamientoSesion);
     } catch (ErrorSesion) {
       console.warn('Error al cerrar sesion:', ErrorSesion);
+    }
+  },
+
+  async ObtenerSesionesActivas() {
+    try {
+      const Respuesta = await fetch('/api/v1/admin/sesiones-activas');
+      if (!Respuesta.ok) throw new Error('Error al consultar sesiones');
+      return await Respuesta.json();
+    } catch (Error) {
+      console.warn('Error al obtener sesiones activas:', Error);
+      return [];
+    }
+  },
+
+  async DesconectarSesion(IdSesion) {
+    const Respuesta = await fetch(`/api/v1/admin/sesiones/${encodeURIComponent(IdSesion)}`, {
+      method: 'DELETE'
+    });
+    if (!Respuesta.ok) throw new Error('Error al desconectar sesion');
+    return await Respuesta.json();
+  },
+
+  async ObtenerRedServidor() {
+    try {
+      const Respuesta = await fetch('/api/v1/admin/red-servidor');
+      if (!Respuesta.ok) throw new Error('Error al consultar red del servidor');
+      return await Respuesta.json();
+    } catch (Error) {
+      console.warn('Error al obtener red del servidor:', Error);
+      return { Localhost: 'http://localhost:8000', RadminVpn: [], RedLocal: [] };
     }
   },
 

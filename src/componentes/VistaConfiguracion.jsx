@@ -34,12 +34,14 @@ import {
   HardDrive,
   Trash2,
   Plus,
-  MapPin
+  MapPin,
+  Radio
 } from 'lucide-react';
 import { ClienteApiRest, FormatearMoneda } from '../servicios/ClienteApiRest.js';
 import { PuenteElectron } from '../servicios/PuenteElectron.js';
 import { ServicioExcel } from '../servicios/ServicioExcel.js';
 import { ModalImportarExcel } from './ModalImportarExcel.jsx';
+import PanelSesionesWeb from './PanelSesionesWeb.jsx';
 
 export function VistaConfiguracion({
   UsuarioActual,
@@ -837,6 +839,19 @@ CREATE INDEX IF NOT EXISTS IndiceAlimentacionSitio ON RegistrosAlimentacion(IdSi
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
             <span>Respaldo e Importación</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => EstablecerSubPestanaActiva('SesionesWeb')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              SubPestanaActiva === 'SesionesWeb'
+                ? 'bg-white text-emerald-900 shadow-xs border border-emerald-300 font-bold'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+            <span>Servidor Web & Radmin</span>
           </button>
         </div>
       </div>
@@ -1933,6 +1948,11 @@ CREATE INDEX IF NOT EXISTS IndiceAlimentacionSitio ON RegistrosAlimentacion(IdSi
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-PESTAÑA 5: SERVIDOR WEB, RADMIN VPN Y MONITOREO DE SESIONES */}
+      {SubPestanaActiva === 'SesionesWeb' && (
+        <PanelSesionesWeb UsuarioActual={UsuarioActual} />
       )}
 
       {/* Modal de Importacion Excel */}

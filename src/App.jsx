@@ -16,6 +16,7 @@ import { ImportadorReferencias } from './componentes/ImportadorReferencias.jsx';
 import { VistaConfiguracion } from './componentes/VistaConfiguracion.jsx';
 import { VistaFinanzasFinca } from './componentes/VistaFinanzasFinca.jsx';
 import { PantallaInicioSesion } from './componentes/PantallaInicioSesion.jsx';
+import { BarraInferiorMovil } from './componentes/BarraInferiorMovil.jsx';
 import { ModalCrearSitio } from './componentes/ModalCrearSitio.jsx';
 import { ModalConfiguracionCuenta } from './componentes/ModalConfiguracionCuenta.jsx';
 import { ClienteApiRest } from './servicios/ClienteApiRest.js';
@@ -346,7 +347,7 @@ export default function App() {
         />
 
         {/* Area de Contenido Principal con Auto-Scroll y Escala Fluida */}
-        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden p-2 sm:p-3 md:p-5 lg:p-6 space-y-3 sm:space-y-4 md:space-y-6 transition-all duration-150">
+        <main className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden p-2 sm:p-3 md:p-5 lg:p-6 pb-24 md:pb-6 space-y-3 sm:space-y-4 md:space-y-6 transition-all duration-150">
           <div className="w-full max-w-full min-w-0 mx-auto space-y-3 sm:space-y-4 md:space-y-6">
             {Cargando ? (
               <div className="flex items-center justify-center p-12 text-slate-500 font-medium text-xs">
@@ -492,6 +493,17 @@ export default function App() {
         )}
           </div>
         </main>
+
+        {/* Barra de Navegacion Inferior Optimizada para Telefonos Moviles */}
+        <BarraInferiorMovil
+          PestanaActiva={PestanaActiva}
+          AlCambiarPestana={(Pestana) => {
+            EstablecerPestanaActiva(Pestana);
+            EstablecerMenuMovilAbierto(false);
+          }}
+          AlAbrirNuevoBovino={() => EstablecerMostrarModalNuevo(true)}
+          AlAbrirMenuCompleto={() => EstablecerMenuMovilAbierto(true)}
+        />
       </div>
 
       {/* Modal de Nuevo Bovino Flotante */}

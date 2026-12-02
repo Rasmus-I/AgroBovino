@@ -1,6 +1,7 @@
 Set oWS = CreateObject("Wscript.Shell")
-sAppDir = "c:\Users\ib442\Downloads\agrobovino---sistema-de-manejo-de-ganado-bovino"
+Set oFSO = CreateObject("Scripting.FileSystemObject")
+sAppDir = oFSO.GetParentFolderName(WScript.ScriptFullName)
 sBatPath = sAppDir & "\iniciar_desktop.bat"
 
-' Ejecuta iniciar_desktop.bat de forma 100% invisible (parametro 0)
+oWS.CurrentDirectory = sAppDir
 oWS.Run Chr(34) & sBatPath & Chr(34), 0, False

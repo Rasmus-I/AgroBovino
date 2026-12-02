@@ -219,10 +219,10 @@ export function FormularioBovino({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-      <div className="bg-white rounded border border-slate-300 shadow-xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden text-xs">
+    <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 z-50">
+      <div className="bg-white rounded-2xl sm:rounded-xl border border-slate-300 shadow-2xl max-w-3xl w-full max-h-[96dvh] sm:max-h-[92vh] flex flex-col overflow-hidden text-xs">
         {/* Cabecera Principal */}
-        <div className="flex items-center justify-between px-6 py-3 bg-slate-900 text-white shrink-0">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 bg-slate-900 text-white shrink-0">
           <div>
             <h2 className="text-sm font-bold text-white">Registrar Nuevo Bovino</h2>
             <p className="text-[11px] text-slate-400">

@@ -103,17 +103,27 @@ export function BarraLateral({
       <aside 
         className={`
           fixed md:static inset-y-0 left-0 z-50
-          bg-slate-900 border-r border-slate-800 text-white flex flex-col shrink-0 shadow-lg md:shadow-none
+          bg-slate-900 border-r border-slate-800 text-white flex flex-col shrink-0 shadow-2xl md:shadow-none
           transition-all duration-200 ease-in-out overflow-hidden
-          ${AbiertoEnMovil ? 'translate-x-0 w-72' : '-translate-x-full md:translate-x-0'}
+          pt-[max(env(safe-area-inset-top),0rem)] pb-[max(env(safe-area-inset-bottom),0rem)]
+          ${AbiertoEnMovil ? 'translate-x-0 w-80 max-w-[88vw]' : '-translate-x-full md:translate-x-0'}
           ${Colapsado ? 'md:w-16' : 'md:w-72 lg:w-80'}
         `}
       >
         {/* Encabezado del Sidebar */}
         <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className={`flex items-center gap-3 overflow-hidden transition-all duration-200 ${Colapsado ? 'md:opacity-0 md:w-0' : 'opacity-100'}`}>
-            <div className="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-sm text-white shadow-sm ring-2 ring-emerald-500/20 shrink-0">
-              AB
+            <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center overflow-hidden shadow-md ring-2 ring-emerald-500/30 shrink-0">
+              <img 
+                src="/icon-256.png" 
+                alt="AgroBovino" 
+                className="w-full h-full object-contain p-0.5" 
+                onError={(e) => {
+                  e.target.style.display = 'none';
+                  if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                }}
+              />
+              <span className="hidden font-extrabold text-sm text-white">AB</span>
             </div>
             <div className="min-w-0">
               <h1 className="text-sm font-extrabold tracking-tight text-white leading-tight whitespace-nowrap">
@@ -125,10 +135,19 @@ export function BarraLateral({
             </div>
           </div>
 
-          {/* Icono AB visible solo en modo colapsado desktop */}
+          {/* Icono visible en modo colapsado desktop */}
           {Colapsado && (
-            <div className="hidden md:flex w-9 h-9 rounded-lg bg-emerald-600 items-center justify-center font-bold text-sm text-white shadow-sm ring-2 ring-emerald-500/20 shrink-0 mx-auto">
-              AB
+            <div className="hidden md:flex w-9 h-9 rounded-xl bg-slate-800 items-center justify-center overflow-hidden shadow-sm ring-2 ring-emerald-500/30 shrink-0 mx-auto">
+              <img 
+                src="/icon-256.png" 
+                alt="AgroBovino" 
+                className="w-full h-full object-contain p-0.5" 
+                onError={(e) => {
+                  e.target.style.display = 'none';
+                  if (e.target.nextSibling) e.target.nextSibling.style.display = 'flex';
+                }}
+              />
+              <span className="hidden font-bold text-sm text-white">AB</span>
             </div>
           )}
 
@@ -136,9 +155,10 @@ export function BarraLateral({
           <button
             type="button"
             onClick={AlCerrarMovil}
-            className="md:hidden p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer shrink-0"
+            className="md:hidden p-2 text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer shrink-0 min-h-[40px] min-w-[40px] flex items-center justify-center"
+            title="Cerrar menú"
           >
-            <IconoCerrar className="w-5 h-5" />
+            <IconoCerrar className="w-5 h-5 text-slate-200" />
           </button>
 
           {/* Boton colapsar/expandir en desktop */}
@@ -201,8 +221,8 @@ export function BarraLateral({
                   AlCerrarMovil();
                 }}
                 title={Colapsado ? Modulo.Etiqueta : undefined}
-                className={`w-full rounded-xl text-left flex items-start gap-3 transition-all cursor-pointer
-                  ${Colapsado ? 'md:justify-center md:p-2.5' : 'p-2.5 sm:p-3'}
+                className={`w-full rounded-xl text-left flex items-start gap-3 transition-all cursor-pointer min-h-[46px]
+                  ${Colapsado ? 'md:justify-center md:p-2.5' : 'p-3'}
                   ${EsActivo
                     ? 'bg-emerald-600 text-white font-bold shadow-sm shadow-emerald-950/40 ring-1 ring-emerald-400/40'
                     : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'

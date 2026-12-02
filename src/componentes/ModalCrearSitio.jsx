@@ -45,10 +45,10 @@ export function ModalCrearSitio({ AlCerrar, AlSitioCreado, Obligatorio = false }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-300 w-full max-w-lg shadow-xl">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white border border-slate-200 w-full max-w-lg shadow-2xl rounded-2xl sm:rounded-xl overflow-hidden max-h-[94dvh] overflow-y-auto">
         {/* Cabecera del Modal */}
-        <div className="bg-[#1e293b] text-white px-5 py-3.5 flex items-center justify-between border-b border-slate-700">
+        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-2.5">
             <Building className="w-4 h-4 text-emerald-400" />
             <div>

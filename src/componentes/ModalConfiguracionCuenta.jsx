@@ -152,10 +152,10 @@ export function ModalConfiguracionCuenta({
   const UsuariosActivos = ListaUsuarios.filter((U) => Number(U.Activo) === 1 && !EsCuentaProtegida(U));
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-300 w-full max-w-xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white border border-slate-200 w-full max-w-xl shadow-2xl flex flex-col max-h-[96dvh] sm:max-h-[90vh] rounded-2xl sm:rounded-xl overflow-hidden">
         {/* Cabecera del Modal */}
-        <div className="bg-[#1e293b] text-white px-5 py-3.5 flex items-center justify-between border-b border-slate-700 shrink-0">
+        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5">
             <Shield className="w-4 h-4 text-emerald-400" />
             <div>

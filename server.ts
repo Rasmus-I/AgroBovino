@@ -4,14 +4,25 @@
 
 import express, { Request, Response } from 'express';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { DatabaseSync } from 'node:sqlite';
 import pg from 'pg';
+import os from 'os';
+import {
+  SitioDemostrativo,
+  BovinosDemostrativos,
+  AlimentosDemostrativos,
+  FinanzasDemostrativas,
+  VentasLecheDemostrativas,
+} from './src/constantes/DatosFincaDemostrativa.js';
 
 const FilenameActual = fileURLToPath(import.meta.url);
 const DirectorioActual = path.dirname(FilenameActual);
-const RutaBaseDatosSqlite = path.join(DirectorioActual, 'AgroBovinoDatos.db');
+const DirectorioBase = DirectorioActual.endsWith('dist-server') ? path.join(DirectorioActual, '..') : DirectorioActual;
+const DirectorioDatos = process.env.DIRECTORIO_DATOS || DirectorioBase;
+const RutaBaseDatosSqlite = path.join(DirectorioDatos, 'AgroBovinoDatos.db');
 
 // ----------------- INICIALIZACION DE SQLITE NATIVA (CERO DEPENDENCIAS EXTERNAS) -----------------
 const BaseDatos = new DatabaseSync(RutaBaseDatosSqlite);
@@ -137,6 +148,21 @@ BaseDatos.exec(`
     TotalLempiras REAL NOT NULL,
     Comprador TEXT NOT NULL,
     Observaciones TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS SesionesActivas (
+    IdSesion TEXT PRIMARY KEY,
+    IdUsuario TEXT NOT NULL,
+    NombreUsuario TEXT NOT NULL,
+    NombreCompleto TEXT NOT NULL,
+    RolUsuario TEXT NOT NULL,
+    DireccionIp TEXT NOT NULL,
+    EsRadminVpn INTEGER DEFAULT 0,
+    Dispositivo TEXT NOT NULL,
+    FechaInicio TEXT NOT NULL,
+    UltimaActividad TEXT NOT NULL,
+    Activa INTEGER DEFAULT 1,
+    FOREIGN KEY (IdUsuario) REFERENCES Usuarios (IdUsuario) ON DELETE CASCADE
   );
 `);
 
@@ -512,10 +538,195 @@ try {
   console.warn('Aviso de sembrado de finanzas de finca:', ErrorFinanzasSeed);
 }
 
+// ----------------- SEMBRADO AUTOMATICO DE FINCA DEMOSTRATIVA (SITIO-03) -----------------
+try {
+  // 1. Asegurar registro del Sitio Demostrativo
+  const ConsultaFincaDemo = BaseDatos.prepare('SELECT IdSitio FROM Sitios WHERE IdSitio = ?');
+  const FincaDemoExistente = ConsultaFincaDemo.get(SitioDemostrativo.IdSitio);
+
+  if (!FincaDemoExistente) {
+    BaseDatos.prepare(`
+      INSERT INTO Sitios (IdSitio, NombreSitio, UbicacionGeografica, SuperficieHectareas, FechaCreacion)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      SitioDemostrativo.IdSitio,
+      SitioDemostrativo.NombreSitio,
+      SitioDemostrativo.UbicacionGeografica,
+      SitioDemostrativo.SuperficieHectareas,
+      SitioDemostrativo.FechaCreacion
+    );
+  }
+
+  // 2. Asegurar insercion de los 32 Bovinos Demostrativos
+  BaseDatos.exec('BEGIN TRANSACTION;');
+
+  const InsertarBovinoDemo = BaseDatos.prepare(`
+    INSERT OR IGNORE INTO Bovinos (
+      IdArete, IdSitio, NombreApodo, UbicacionCorral, PesoActualKilogramos, 
+      DatosBiologicosJson, ComposicionRazaJson, EstadoSaludJson, FechaRegistro,
+      OrigenTipo, OrigenLugar, FechaIngresoOProcedencia, CostoCompraLempiras
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const B of BovinosDemostrativos) {
+    InsertarBovinoDemo.run(
+      B.IdArete,
+      B.IdSitio,
+      B.NombreApodo,
+      B.UbicacionCorral,
+      B.PesoActualKilogramos,
+      JSON.stringify(B.DatosBiologicos),
+      JSON.stringify(B.ComposicionRaza),
+      JSON.stringify(B.EstadoSalud),
+      B.FechaRegistro,
+      B.OrigenTipo || 'NacidoEnFinca',
+      B.OrigenLugar || 'Rancho San Francisco',
+      B.FechaIngresoOProcedencia || B.FechaRegistro,
+      B.CostoCompraLempiras || 0.0
+    );
+  }
+
+  // 3. Asegurar Alimentos de la Finca Demostrativa
+  const InsertarAlimentoDemo = BaseDatos.prepare(`
+    INSERT OR IGNORE INTO RegistrosAlimentacion (
+      IdAlimento, IdSitio, NombreInsumo, TipoCategoria, StockDisponibleKilogramos, CostoPorKilogramo, RacionDiariaKilogramos, LoteAsignado
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const A of AlimentosDemostrativos) {
+    InsertarAlimentoDemo.run(
+      A.IdAlimento,
+      A.IdSitio,
+      A.NombreInsumo,
+      A.TipoCategoria,
+      A.StockDisponibleKilogramos,
+      A.CostoPorKilogramo,
+      A.RacionDiariaKilogramos,
+      A.LoteAsignado
+    );
+  }
+
+  // 4. Asegurar Finanzas de la Finca Demostrativa
+  const InsertarFinanzaDemo = BaseDatos.prepare(`
+    INSERT OR IGNORE INTO RegistrosFinancierosFinca (
+      IdFinanza, IdSitio, Tipo, Categoria, Descripcion, Monto, Fecha, Referencia
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const F of FinanzasDemostrativas) {
+    InsertarFinanzaDemo.run(
+      F.IdFinanza,
+      F.IdSitio,
+      F.Tipo,
+      F.Categoria,
+      F.Descripcion,
+      F.Monto,
+      F.Fecha,
+      F.Referencia
+    );
+  }
+
+  // 5. Asegurar Ventas de Leche de la Finca Demostrativa
+  const InsertarLecheDemo = BaseDatos.prepare(`
+    INSERT OR IGNORE INTO RegistrosVentaLeche (
+      IdLeche, IdSitio, Fecha, LitrosVendidos, PrecioPorLitro, TotalLempiras, Comprador, Observaciones
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const L of VentasLecheDemostrativas) {
+    InsertarLecheDemo.run(
+      L.IdLeche,
+      L.IdSitio,
+      L.Fecha,
+      L.LitrosVendidos,
+      L.PrecioPorLitro,
+      L.TotalLempiras,
+      L.Comprador,
+      L.Observaciones
+    );
+  }
+
+  BaseDatos.exec('COMMIT;');
+  console.log(`[Sembrado] Finca Demostrativa lista con ${BovinosDemostrativos.length} bovinos.`);
+} catch (ErrorSembradoDemo) {
+  try { BaseDatos.exec('ROLLBACK;'); } catch {}
+  console.warn('Aviso de sembrado de finca demostrativa:', ErrorSembradoDemo);
+}
+
 // ----------------- SERVIDOR EXPRESS Y RUTAS API REST -----------------
+function ExtraerDireccionIp(Peticion: Request): { Ip: string; EsRadminVpn: boolean } {
+  let Ip = (Peticion.headers['x-forwarded-for'] || Peticion.socket.remoteAddress || '').toString();
+  if (Ip.includes(',')) {
+    Ip = Ip.split(',')[0].trim();
+  }
+  if (Ip.startsWith('::ffff:')) {
+    Ip = Ip.replace('::ffff:', '');
+  }
+  if (Ip === '::1' || Ip === '127.0.0.1') {
+    return { Ip: '127.0.0.1 (Localhost)', EsRadminVpn: false };
+  }
+  const EsRadmin = Ip.startsWith('26.');
+  return { Ip: Ip || 'Desconocida', EsRadminVpn: EsRadmin };
+}
+
+function ExtraerDispositivo(UserAgent: string | undefined): string {
+  const Ua = (UserAgent || '').toLowerCase();
+  let So = 'Web';
+  if (Ua.includes('windows')) So = 'Windows';
+  else if (Ua.includes('android')) So = 'Android';
+  else if (Ua.includes('iphone') || Ua.includes('ipad')) So = 'iOS (Apple)';
+  else if (Ua.includes('macintosh') || Ua.includes('mac os')) So = 'macOS';
+  else if (Ua.includes('linux')) So = 'Linux';
+
+  let Navegador = 'Navegador';
+  if (Ua.includes('edg')) Navegador = 'Edge';
+  else if (Ua.includes('chrome')) Navegador = 'Chrome';
+  else if (Ua.includes('firefox')) Navegador = 'Firefox';
+  else if (Ua.includes('safari') && !Ua.includes('chrome')) Navegador = 'Safari';
+
+  return `${Navegador} (${So})`;
+}
+
+function ObtenerEnlacesRedServidor(PuertoServidor: number) {
+  const Interfaces = os.networkInterfaces();
+  const Enlaces: any = {
+    Puerto: PuertoServidor,
+    Localhost: `http://localhost:${PuertoServidor}`,
+    RadminVpn: [] as Array<{ Interfaz: string; Ip: string; Url: string }>,
+    RedLocal: [] as Array<{ Interfaz: string; Ip: string; Url: string }>,
+    Otras: [] as Array<{ Interfaz: string; Ip: string; Url: string }>
+  };
+
+  for (const [NombreInterfaz, ListaIps] of Object.entries(Interfaces)) {
+    if (!ListaIps) continue;
+    for (const IpInfo of ListaIps) {
+      if (IpInfo.family === 'IPv4' || (IpInfo as any).family === 4) {
+        if (IpInfo.internal) continue;
+
+        const Ip = IpInfo.address;
+        const NombreLower = NombreInterfaz.toLowerCase();
+        const ObjetoEnlace = {
+          Interfaz: NombreInterfaz,
+          Ip: Ip,
+          Url: `http://${Ip}:${PuertoServidor}`
+        };
+
+        if (Ip.startsWith('26.') || NombreLower.includes('radmin') || NombreLower.includes('famatech')) {
+          Enlaces.RadminVpn.push(ObjetoEnlace);
+        } else if (Ip.startsWith('192.168.') || Ip.startsWith('10.') || Ip.startsWith('172.')) {
+          Enlaces.RedLocal.push(ObjetoEnlace);
+        } else {
+          Enlaces.Otras.push(ObjetoEnlace);
+        }
+      }
+    }
+  }
+  return Enlaces;
+}
+
 async function IniciarServidor() {
   const AplicacionServidor = express();
-  const Puerto = 3000;
+  const Puerto = Number(process.env.PORT || process.env.PUERTO || 3000);
 
   AplicacionServidor.use(express.json({ limit: '10mb' }));
 
@@ -559,8 +770,38 @@ async function IniciarServidor() {
       return Respuesta.status(401).json({ Mensaje: 'Contrasena incorrecta' });
     }
 
+    // Registrar sesion activa en base de datos para monitoreo de administracion
+    const { Ip: DireccionIp, EsRadminVpn } = ExtraerDireccionIp(Peticion);
+    const Dispositivo = ExtraerDispositivo(Peticion.headers['user-agent']);
+    const IdSesion = `SES-${Date.now()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    const FechaActual = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+    try {
+      const InsertarSesion = BaseDatos.prepare(`
+        INSERT INTO SesionesActivas (
+          IdSesion, IdUsuario, NombreUsuario, NombreCompleto, RolUsuario,
+          DireccionIp, EsRadminVpn, Dispositivo, FechaInicio, UltimaActividad, Activa
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `);
+      InsertarSesion.run(
+        IdSesion,
+        Usuario.IdUsuario,
+        Usuario.NombreUsuario || '',
+        Usuario.NombreCompleto || '',
+        Usuario.RolUsuario || 'Operador',
+        DireccionIp,
+        EsRadminVpn ? 1 : 0,
+        Dispositivo,
+        FechaActual,
+        FechaActual
+      );
+    } catch (ErrorGuardarSesion) {
+      console.warn('Aviso al registrar sesion activa:', ErrorGuardarSesion);
+    }
+
     return Respuesta.json({
       Mensaje: 'Sesion iniciada exitosamente',
+      TokenSesion: IdSesion,
       Usuario: {
         IdUsuario: Usuario.IdUsuario,
         NombreUsuario: Usuario.NombreUsuario || '',
@@ -569,8 +810,58 @@ async function IniciarServidor() {
         RolUsuario: Usuario.RolUsuario,
         IdSitioPredeterminado: Usuario.IdSitioPredeterminado,
         TieneClaveConfigurada: Usuario.ClaveAcceso !== '',
+        TokenSesion: IdSesion,
       },
     });
+  });
+
+  // Cerrar sesion voluntariamente
+  AplicacionServidor.post('/api/v1/autenticacion/cerrarsesion', (Peticion: Request, Respuesta: Response) => {
+    const { TokenSesion } = Peticion.body || {};
+    if (TokenSesion) {
+      try {
+        const Actualizar = BaseDatos.prepare('UPDATE SesionesActivas SET Activa = 0 WHERE IdSesion = ?');
+        Actualizar.run(TokenSesion);
+      } catch {}
+    }
+    return Respuesta.json({ Exito: true, Mensaje: 'Sesion cerrada exitosamente' });
+  });
+
+  // Listar sesiones activas en tiempo real para el panel de administracion
+  AplicacionServidor.get('/api/v1/admin/sesiones-activas', (_Peticion: Request, Respuesta: Response) => {
+    try {
+      const Consulta = BaseDatos.prepare(`
+        SELECT * FROM SesionesActivas
+        WHERE Activa = 1
+        ORDER BY UltimaActividad DESC
+      `);
+      const Sesiones = Consulta.all() as any[];
+      return Respuesta.json(Sesiones);
+    } catch (ErrorSesiones: any) {
+      return Respuesta.status(500).json({ Mensaje: ErrorSesiones.message });
+    }
+  });
+
+  // Desconectar o expulsar una sesion desde el panel de administracion
+  AplicacionServidor.delete('/api/v1/admin/sesiones/:IdSesion', (Peticion: Request, Respuesta: Response) => {
+    const { IdSesion } = Peticion.params;
+    try {
+      const Actualizar = BaseDatos.prepare('UPDATE SesionesActivas SET Activa = 0 WHERE IdSesion = ?');
+      Actualizar.run(IdSesion);
+      return Respuesta.json({ Exito: true, Mensaje: 'Sesion desconectada correctamente' });
+    } catch (ErrorCerrar: any) {
+      return Respuesta.status(500).json({ Mensaje: ErrorCerrar.message });
+    }
+  });
+
+  // Detectar enlaces de red del servidor (Radmin VPN, LAN y Localhost)
+  AplicacionServidor.get('/api/v1/admin/red-servidor', (_Peticion: Request, Respuesta: Response) => {
+    try {
+      const Enlaces = ObtenerEnlacesRedServidor(Puerto);
+      return Respuesta.json(Enlaces);
+    } catch (ErrorRed: any) {
+      return Respuesta.status(500).json({ Mensaje: ErrorRed.message });
+    }
   });
 
   // Auto-Registro de Operadores (Requiere aprobacion previa del administrador: Activo = 0)
@@ -2557,6 +2848,17 @@ CREATE INDEX IF NOT EXISTS IndiceFinanzasSitio ON RegistrosFinancierosFinca(IdSi
     }
   });
 
+  // Servir favicon e icono oficial tanto en desarrollo como en produccion
+  AplicacionServidor.get(['/favicon.ico', '/AgroBovino.ico'], (_Peticion: Request, Respuesta: Response) => {
+    const RutaIcoPublic = path.join(DirectorioBase, 'public', 'favicon.ico');
+    const RutaIcoDist = path.join(DirectorioBase, 'dist', 'favicon.ico');
+    const RutaIcoRaiz = path.join(DirectorioBase, 'AgroBovino.ico');
+    const RutaFinal = fs.existsSync(RutaIcoPublic) 
+      ? RutaIcoPublic 
+      : (fs.existsSync(RutaIcoDist) ? RutaIcoDist : RutaIcoRaiz);
+    Respuesta.sendFile(RutaFinal);
+  });
+
   // ----------------- INTEGRACION DE VITE EN DESARROLLO -----------------
   if (process.env.NODE_ENV !== 'production') {
     const ServidorVite = await createViteServer({
@@ -2565,9 +2867,9 @@ CREATE INDEX IF NOT EXISTS IndiceFinanzasSitio ON RegistrosFinancierosFinca(IdSi
     });
     AplicacionServidor.use(ServidorVite.middlewares);
   } else {
-    AplicacionServidor.use(express.static(path.join(DirectorioActual, 'dist')));
+    AplicacionServidor.use(express.static(path.join(DirectorioBase, 'dist')));
     AplicacionServidor.get('*', (_Peticion: Request, Respuesta: Response) => {
-      Respuesta.sendFile(path.join(DirectorioActual, 'dist', 'index.html'));
+      Respuesta.sendFile(path.join(DirectorioBase, 'dist', 'index.html'));
     });
   }
 

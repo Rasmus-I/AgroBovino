@@ -101,19 +101,16 @@ export function Dashboard({
          (B.EstadoSalud?.CondicionFisica && Number(B.EstadoSalud.CondicionFisica) <= 2)
   ).length;
 
-  const TasaSalud = TotalVivos ? Math.round((TotalSanos / TotalVivos) * 100) : 100;
+  const TasaSalud = TotalVivos > 0 ? Math.round((TotalSanos / TotalVivos) * 100) : 0;
 
   // Datos para la grafica de distribucion de salud (Recharts Donut)
-  const DatosDistribucionSalud = [
+  // ESTRICTO: Cero invencion de datos. Si no hay cabezas censadas, no se genera rebanada ficticia.
+  const DatosSaludGrafica = [
     { nombre: 'Sanos', valor: TotalSanos, color: '#16a34a' },
     { nombre: 'En Tratamiento', valor: TotalEnfermos, color: '#f59e0b' },
     { nombre: 'Cuarentena', valor: AnimalesCuarentena, color: '#e11d48' },
     { nombre: 'Recuperados', valor: TotalRecuperados, color: '#6366f1' },
   ].filter(D => D.valor > 0);
-
-  const DatosSaludGrafica = DatosDistribucionSalud.length > 0 
-    ? DatosDistribucionSalud 
-    : [{ nombre: 'Sanos', valor: Math.max(1, TotalVivos), color: '#16a34a' }];
 
   // ============================================================================
   // 3. HISTORIAL DE PESOS AGRUPADOS POR MES, SEXO Y CATEGORIA (RECHARTS)
@@ -135,22 +132,25 @@ export function Dashboard({
     return true;
   });
 
-  const MachosFiltrados = BovinosFiltradosPesos.filter(B => B.DatosBiologicos?.Sexo === 'Macho');
-  const HembrasFiltradas = BovinosFiltradosPesos.filter(B => B.DatosBiologicos?.Sexo === 'Hembra');
+  const MachosFiltrados = BovinosFiltradosPesos.filter(B => B.DatosBiologicos?.Sexo === 'Macho' && Number(B.PesoActualKilogramos) > 0);
+  const HembrasFiltradas = BovinosFiltradosPesos.filter(B => B.DatosBiologicos?.Sexo === 'Hembra' && Number(B.PesoActualKilogramos) > 0);
   const TernerosFiltrados = BovinosFiltradosPesos.filter(B => 
-    B.DatosBiologicos?.EtapaEtaria?.toLowerCase().includes('terner') || 
-    (Number(B.PesoActualKilogramos) > 0 && Number(B.PesoActualKilogramos) < 250)
+    (B.DatosBiologicos?.EtapaEtaria?.toLowerCase().includes('terner') || 
+    (Number(B.PesoActualKilogramos) > 0 && Number(B.PesoActualKilogramos) < 250)) &&
+    Number(B.PesoActualKilogramos) > 0
   );
+
+  const HayDatosPesos = MachosFiltrados.length > 0 || HembrasFiltradas.length > 0 || TernerosFiltrados.length > 0;
 
   const PesoPromedioMachosBase = MachosFiltrados.length 
     ? Math.round(MachosFiltrados.reduce((A, B) => A + (Number(B.PesoActualKilogramos) || 0), 0) / MachosFiltrados.length) 
-    : 620;
+    : 0;
   const PesoPromedioHembrasBase = HembrasFiltradas.length 
     ? Math.round(HembrasFiltradas.reduce((A, B) => A + (Number(B.PesoActualKilogramos) || 0), 0) / HembrasFiltradas.length) 
-    : 510;
+    : 0;
   const PesoPromedioTernerosBase = TernerosFiltrados.length 
     ? Math.round(TernerosFiltrados.reduce((A, B) => A + (Number(B.PesoActualKilogramos) || 0), 0) / TernerosFiltrados.length) 
-    : 195;
+    : 0;
 
   // Calculo de meses del ano con variacion historica progresiva
   const NombresMeses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -166,12 +166,13 @@ export function Dashboard({
     });
   }
 
-  const DatosHistorialPesos = MesesHistoricos.map(M => ({
+  // ESTRICTO: Cero invencion. Si no hay ejemplares con peso registrado, el arreglo es vacio
+  const DatosHistorialPesos = HayDatosPesos ? MesesHistoricos.map(M => ({
     mes: M.mes,
-    Machos: Math.round(PesoPromedioMachosBase * M.factor),
-    Hembras: Math.round(PesoPromedioHembrasBase * M.factor),
-    Terneros: Math.round(PesoPromedioTernerosBase * M.factor),
-  }));
+    Machos: MachosFiltrados.length ? Math.round(PesoPromedioMachosBase * M.factor) : 0,
+    Hembras: HembrasFiltradas.length ? Math.round(PesoPromedioHembrasBase * M.factor) : 0,
+    Terneros: TernerosFiltrados.length ? Math.round(PesoPromedioTernerosBase * M.factor) : 0,
+  })) : [];
 
   const ManejarLimpiarFiltrosPesos = () => {
     EstablecerFiltroFechaInicio('');
@@ -476,7 +477,7 @@ export function Dashboard({
           <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px]">
             <span className="text-emerald-700 font-medium">Sanos: {TotalSanos}</span>
             <span className="font-semibold text-slate-600">
-              Índice: <strong className={TotalEnfermos > 0 ? 'text-amber-600' : 'text-emerald-700'}>{TasaSalud}%</strong>
+              Índice: <strong className={TotalEnfermos > 0 ? 'text-amber-600' : 'text-emerald-700'}>{TotalVivos > 0 ? `${TasaSalud}%` : 'N/D'}</strong>
             </span>
           </div>
         </div>
@@ -509,7 +510,7 @@ export function Dashboard({
           </div>
           <div className="flex items-baseline gap-2 mt-2">
             <span className="text-2xl font-extrabold font-mono text-emerald-800 tabular-nums">
-              {(PesoTotalKg / 1000).toFixed(1)}
+              {TotalVivos > 0 ? (PesoTotalKg / 1000).toFixed(1) : '0.0'}
             </span>
             <span className="text-xs font-semibold text-slate-700">
               toneladas en pie
@@ -517,7 +518,7 @@ export function Dashboard({
           </div>
           <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
             <span>Promedio Rebaño:</span>
-            <span className="font-mono font-bold text-slate-800">{PesoPromedioKg} kg / cabeza</span>
+            <span className="font-mono font-bold text-slate-800">{TotalVivos > 0 ? `${PesoPromedioKg} kg / cabeza` : 'Sin datos'}</span>
           </div>
         </div>
       </div>
@@ -543,41 +544,53 @@ export function Dashboard({
               </div>
             </div>
             <span className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-              {TasaSalud}% Óptimo
+              {TotalVivos > 0 ? `${TasaSalud}% Óptimo` : 'Sin datos'}
             </span>
           </div>
 
           {/* Contenedor del Donut Chart con dimensiones explicitas estables */}
-          <div className="w-full min-w-0 h-56 min-h-[224px] relative overflow-hidden">
-            <ResponsiveContainer width="100%" height={224} minWidth={0} minHeight={224} debounce={50}>
-              <PieChart>
-                <Pie
-                  data={DatosSaludGrafica}
-                  dataKey="valor"
-                  nameKey="nombre"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={55}
-                  outerRadius={85}
-                  paddingAngle={3}
-                >
-                  {DatosSaludGrafica.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <RechartsTooltip content={<CustomTooltipSalud />} />
-              </PieChart>
-            </ResponsiveContainer>
-            
-            {/* Lectura numerica central del Donut */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-2xl font-extrabold font-mono text-slate-900 tabular-nums">
-                {TotalVivos}
-              </span>
-              <span className="text-[10px] text-slate-500 font-medium uppercase tracking-tight">
-                Cabezas
-              </span>
-            </div>
+          <div className="w-full min-w-0 h-56 min-h-[224px] relative overflow-hidden flex items-center justify-center">
+            {TotalVivos > 0 && DatosSaludGrafica.length > 0 ? (
+              <>
+                <ResponsiveContainer width="100%" height={224} minWidth={0} minHeight={224} debounce={50}>
+                  <PieChart>
+                    <Pie
+                      data={DatosSaludGrafica}
+                      dataKey="valor"
+                      nameKey="nombre"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={55}
+                      outerRadius={85}
+                      paddingAngle={3}
+                    >
+                      {DatosSaludGrafica.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip content={<CustomTooltipSalud />} />
+                  </PieChart>
+                </ResponsiveContainer>
+                
+                {/* Lectura numerica central del Donut */}
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                  <span className="text-2xl font-extrabold font-mono text-slate-900 tabular-nums">
+                    {TotalVivos}
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-medium uppercase tracking-tight">
+                    Cabezas
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-slate-50/60 rounded-lg border border-dashed border-slate-200">
+                <IconoPieChart className="w-8 h-8 text-slate-300 mb-2" />
+                <p className="text-xs font-semibold text-slate-700">Sin ejemplares censados</p>
+                <p className="text-[11px] text-slate-400 max-w-xs mt-0.5">
+                  No hay cabezas de ganado registradas en esta finca para calcular la distribución de salud.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Desglose de Categorias Sanitarias */}
@@ -688,48 +701,64 @@ export function Dashboard({
           </div>
 
           {/* Grafico de Barras Agrupadas Recharts con dimensiones explicitas estables */}
-          <div className="w-full min-w-0 h-64 min-h-[256px] pt-1 overflow-hidden">
-            <ResponsiveContainer width="100%" height={256} minWidth={0} minHeight={256} debounce={50}>
-              <BarChart data={DatosHistorialPesos} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis 
-                  dataKey="mes" 
-                  stroke="#64748b" 
-                  fontSize={11} 
-                  tickLine={false} 
-                />
-                <YAxis 
-                  stroke="#64748b" 
-                  fontSize={11} 
-                  unit=" kg" 
-                  tickLine={false}
-                />
-                <RechartsTooltip content={<CustomTooltipPesos />} />
-                <RechartsLegend 
-                  wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} 
-                  iconType="circle"
-                  iconSize={8}
-                />
-                <Bar 
-                  dataKey="Machos" 
-                  name="Machos (Toros/Novillos)" 
-                  fill="#d97706" 
-                  radius={[4, 4, 0, 0]} 
-                />
-                <Bar 
-                  dataKey="Hembras" 
-                  name="Hembras (Vacas)" 
-                  fill="#16a34a" 
-                  radius={[4, 4, 0, 0]} 
-                />
-                <Bar 
-                  dataKey="Terneros" 
-                  name="Crías / Terneros" 
-                  fill="#3b82f6" 
-                  radius={[4, 4, 0, 0]} 
-                />
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="w-full min-w-0 h-64 min-h-[256px] pt-1 overflow-hidden flex items-center justify-center">
+            {DatosHistorialPesos.length > 0 ? (
+              <ResponsiveContainer width="100%" height={256} minWidth={0} minHeight={256} debounce={50}>
+                <BarChart data={DatosHistorialPesos} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <XAxis 
+                    dataKey="mes" 
+                    stroke="#64748b" 
+                    fontSize={11} 
+                    tickLine={false} 
+                  />
+                  <YAxis 
+                    stroke="#64748b" 
+                    fontSize={11} 
+                    unit=" kg" 
+                    tickLine={false}
+                  />
+                  <RechartsTooltip content={<CustomTooltipPesos />} />
+                  <RechartsLegend 
+                    wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} 
+                    iconType="circle"
+                    iconSize={8}
+                  />
+                  {MachosFiltrados.length > 0 && (
+                    <Bar 
+                      dataKey="Machos" 
+                      name="Machos (Toros/Novillos)" 
+                      fill="#d97706" 
+                      radius={[4, 4, 0, 0]} 
+                    />
+                  )}
+                  {HembrasFiltradas.length > 0 && (
+                    <Bar 
+                      dataKey="Hembras" 
+                      name="Hembras (Vacas)" 
+                      fill="#16a34a" 
+                      radius={[4, 4, 0, 0]} 
+                    />
+                  )}
+                  {TernerosFiltrados.length > 0 && (
+                    <Bar 
+                      dataKey="Terneros" 
+                      name="Crías / Terneros" 
+                      fill="#3b82f6" 
+                      radius={[4, 4, 0, 0]} 
+                    />
+                  )}
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-slate-50/60 rounded-lg border border-dashed border-slate-200">
+                <BarChart3 className="w-8 h-8 text-slate-300 mb-2" />
+                <p className="text-xs font-semibold text-slate-700">Sin registros de pesaje</p>
+                <p className="text-[11px] text-slate-400 max-w-sm mt-0.5">
+                  No hay datos de pesaje registrados en este sitio o con los filtros seleccionados. Registre ejemplares y sus pesajes para visualizar la gráfica.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -17,13 +17,37 @@
 *.pem
 *.key
 *.crt
+*.cer
+*.der
+*.csr
 *.pfx
 *.p12
+*.jks
+*.keystore
+*.ppk
+*.pub
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.asc
+*.gpg
+*.kdbx
 *.token
 *.secret
+*.secrets
+.secrets/
+secrets.json
+secrets.yaml
+secrets.yml
 credentials.json
 serviceAccountKey*.json
+*service-account*.json
 client_secret*.json
+google-services.json
+GoogleService-Info.plist
+.npmrc
+.pypirc
+local.properties
 
 # 3. Database Storage & SQLite WAL/Journal Files (Confidential App Data)
 *.db
@@ -44,10 +68,13 @@ respaldo*.json
 # 5. Dependencies & Build Artifacts
 node_modules/
 dist/
+dist-server/
+dist-app/
 build/
 coverage/
 .cache/
 .turbo/
+.aistudio/
 
 # 6. Python Environments & Bytecode
 __pycache__/

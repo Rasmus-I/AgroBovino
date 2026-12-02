@@ -52,19 +52,19 @@ export function PanelGraficos({ Bovinos = [], Alimentos = [] }) {
         <div>
           <span className="text-xs text-slate-500">Poblacion Total</span>
           <div className="text-2xl font-bold font-mono text-slate-900 tabular-nums">{TotalBovinos}</div>
-          <span className="text-[11px] text-slate-400">100% Censado</span>
+          <span className="text-[11px] text-slate-400">{TotalBovinos > 0 ? '100% Censado' : 'Sin datos'}</span>
         </div>
         <div>
           <span className="text-xs text-slate-500">Tasa de Supervivencia</span>
           <div className="text-2xl font-bold font-mono text-emerald-700 tabular-nums">
-            {TotalBovinos ? Math.round((Vivos / TotalBovinos) * 100) : 100}%
+            {TotalBovinos > 0 ? `${Math.round((Vivos / TotalBovinos) * 100)}%` : '0%'}
           </div>
           <span className="text-[11px] text-slate-400">{Vivos} Ejemplares Vivos</span>
         </div>
         <div>
           <span className="text-xs text-slate-500">Incidencia de Enfermedad</span>
           <div className="text-2xl font-bold font-mono text-amber-700 tabular-nums">
-            {TotalBovinos ? Math.round((Enfermos / TotalBovinos) * 100) : 0}%
+            {TotalBovinos > 0 ? `${Math.round((Enfermos / TotalBovinos) * 100)}%` : '0%'}
           </div>
           <span className="text-[11px] text-slate-400">{Enfermos} en Cuarentena/Tratamiento</span>
         </div>
@@ -89,50 +89,54 @@ export function PanelGraficos({ Bovinos = [], Alimentos = [] }) {
             <span className="text-[11px] font-mono text-slate-400 tabular-nums">N = {TotalBovinos}</span>
           </div>
 
-          <div className="space-y-2 pt-2">
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-700 font-medium">Hembras ({Hembras})</span>
-                <span className="font-mono text-slate-900 font-semibold tabular-nums">{PorcentajeHembras}%</span>
-              </div>
-              <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                <div
-                  className="bg-indigo-600 h-full rounded-full transition-all duration-300"
-                  style={{ width: `${PorcentajeHembras}%` }}
-                ></div>
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-700 font-medium">Machos ({Machos})</span>
-                <span className="font-mono text-slate-900 font-semibold tabular-nums">{PorcentajeMachos}%</span>
-              </div>
-              <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
-                <div
-                  className="bg-emerald-600 h-full rounded-full transition-all duration-300"
-                  style={{ width: `${PorcentajeMachos}%` }}
-                ></div>
-              </div>
-            </div>
-
-            {Desconocido > 0 && (
+          {TotalBovinos > 0 ? (
+            <div className="space-y-2 pt-2">
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-700 font-medium">Desconocido ({Desconocido})</span>
-                  <span className="font-mono text-slate-900 font-semibold tabular-nums">
-                    {Math.round((Desconocido / TotalBovinos) * 100)}%
-                  </span>
+                  <span className="text-slate-700 font-medium">Hembras ({Hembras})</span>
+                  <span className="font-mono text-slate-900 font-semibold tabular-nums">{PorcentajeHembras}%</span>
                 </div>
                 <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
                   <div
-                    className="bg-slate-400 h-full rounded-full transition-all duration-300"
-                    style={{ width: `${Math.round((Desconocido / TotalBovinos) * 100)}%` }}
+                    className="bg-indigo-600 h-full rounded-full transition-all duration-300"
+                    style={{ width: `${PorcentajeHembras}%` }}
                   ></div>
                 </div>
               </div>
-            )}
-          </div>
+
+              <div>
+                <div className="flex justify-between text-xs mb-1">
+                  <span className="text-slate-700 font-medium">Machos ({Machos})</span>
+                  <span className="font-mono text-slate-900 font-semibold tabular-nums">{PorcentajeMachos}%</span>
+                </div>
+                <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                  <div
+                    className="bg-emerald-600 h-full rounded-full transition-all duration-300"
+                    style={{ width: `${PorcentajeMachos}%` }}
+                  ></div>
+                </div>
+              </div>
+
+              {Desconocido > 0 && (
+                <div>
+                  <div className="flex justify-between text-xs mb-1">
+                    <span className="text-slate-700 font-medium">Desconocido ({Desconocido})</span>
+                    <span className="font-mono text-slate-900 font-semibold tabular-nums">
+                      {Math.round((Desconocido / TotalBovinos) * 100)}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 h-3 rounded-full overflow-hidden">
+                    <div
+                      className="bg-slate-400 h-full rounded-full transition-all duration-300"
+                      style={{ width: `${Math.round((Desconocido / TotalBovinos) * 100)}%` }}
+                    ></div>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400 py-6 text-center">Sin ejemplares censados en este sitio.</p>
+          )}
         </div>
 
         {/* Grafico 2: Composicion Racial */}
@@ -145,31 +149,35 @@ export function PanelGraficos({ Bovinos = [], Alimentos = [] }) {
             <span className="text-[11px] font-mono text-slate-400">Genetica Bovina</span>
           </div>
 
-          <div className="space-y-2 pt-2">
-            {Object.entries(ConteoRazas).map(([Raza, Cantidad], Indice) => {
-              const Porcentaje = TotalBovinos ? Math.round((Cantidad / TotalBovinos) * 100) : 0;
-              const Color = ObtenerColorRaza(Raza, Indice);
-              return (
-                <div key={Raza}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: Color }} />
-                      <span className="text-slate-700 font-medium">{Raza}</span>
+          {Object.entries(ConteoRazas).length > 0 ? (
+            <div className="space-y-2 pt-2">
+              {Object.entries(ConteoRazas).map(([Raza, Cantidad], Indice) => {
+                const Porcentaje = TotalBovinos ? Math.round((Cantidad / TotalBovinos) * 100) : 0;
+                const Color = ObtenerColorRaza(Raza, Indice);
+                return (
+                  <div key={Raza}>
+                    <div className="flex justify-between text-xs mb-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: Color }} />
+                        <span className="text-slate-700 font-medium">{Raza}</span>
+                      </div>
+                      <span className="font-mono text-slate-900 font-semibold tabular-nums">
+                        {Cantidad} ({Porcentaje}%)
+                      </span>
                     </div>
-                    <span className="font-mono text-slate-900 font-semibold tabular-nums">
-                      {Cantidad} ({Porcentaje}%)
-                    </span>
+                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${Porcentaje}%`, backgroundColor: Color }}
+                      ></div>
+                    </div>
                   </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{ width: `${Porcentaje}%`, backgroundColor: Color }}
-                    ></div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400 py-6 text-center">Sin razas registradas en este sitio.</p>
+          )}
         </div>
 
         {/* Grafico 3: Piramide y Etapas Etarias */}
@@ -182,27 +190,31 @@ export function PanelGraficos({ Bovinos = [], Alimentos = [] }) {
             <span className="text-[11px] font-mono text-slate-400">Ciclo Productivo</span>
           </div>
 
-          <div className="space-y-2 pt-2">
-            {Object.entries(ConteoEtapas).map(([Etapa, Cantidad]) => {
-              const Porcentaje = TotalBovinos ? Math.round((Cantidad / TotalBovinos) * 100) : 0;
-              return (
-                <div key={Etapa}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-700 font-medium">{Etapa}</span>
-                    <span className="font-mono text-slate-900 font-semibold tabular-nums">
-                      {Cantidad} animales ({Porcentaje}%)
-                    </span>
+          {Object.entries(ConteoEtapas).length > 0 ? (
+            <div className="space-y-2 pt-2">
+              {Object.entries(ConteoEtapas).map(([Etapa, Cantidad]) => {
+                const Porcentaje = TotalBovinos ? Math.round((Cantidad / TotalBovinos) * 100) : 0;
+                return (
+                  <div key={Etapa}>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-slate-700 font-medium">{Etapa}</span>
+                      <span className="font-mono text-slate-900 font-semibold tabular-nums">
+                        {Cantidad} animales ({Porcentaje}%)
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-amber-600 h-full rounded-full transition-all duration-300"
+                        style={{ width: `${Porcentaje}%` }}
+                      ></div>
+                    </div>
                   </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div
-                      className="bg-amber-600 h-full rounded-full transition-all duration-300"
-                      style={{ width: `${Porcentaje}%` }}
-                    ></div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400 py-6 text-center">Sin etapas etarias registradas.</p>
+          )}
         </div>
 
         {/* Grafico 4: Costos de Alimentacion Diaria por Insumo */}
@@ -215,29 +227,38 @@ export function PanelGraficos({ Bovinos = [], Alimentos = [] }) {
             <span className="text-[11px] font-mono text-slate-400">Feeding Logs</span>
           </div>
 
-          <div className="space-y-2 pt-2">
-            {Alimentos.map(Item => {
-              const CostoDiario = Item.RacionDiariaKilogramos * Item.CostoPorKilogramo;
-              const Proporcion = CostoTotalAlimentacion
-                ? Math.round((CostoDiario / CostoTotalAlimentacion) * 100)
-                : 0;
+          {Alimentos.length > 0 ? (
+            <div className="space-y-2 pt-2">
+              {Alimentos.map(Item => {
+                const CostoDiario = Item.RacionDiariaKilogramos * Item.CostoPorKilogramo;
+                const Proporcion = CostoTotalAlimentacion
+                  ? Math.round((CostoDiario / CostoTotalAlimentacion) * 100)
+                  : 0;
 
-              return (
-                <div key={Item.IdAlimento}>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-700 font-medium">
-                      {Item.NombreInsumo} ({Item.TipoCategoria})
-                    </span>
-                    <span className="font-mono text-emerald-800 font-bold tabular-nums">
-                      ${CostoDiario.toFixed(2)} ({Proporcion}%)
-                    </span>
+                return (
+                  <div key={Item.IdAlimento}>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-slate-700 font-medium">
+                        {Item.NombreInsumo} ({Item.TipoCategoria})
+                      </span>
+                      <span className="font-mono text-emerald-800 font-bold tabular-nums">
+                        ${CostoDiario.toFixed(2)} ({Proporcion}%)
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-indigo-600 h-full rounded-full transition-all duration-300"
+                        style={{ width: `${Proporcion}%` }}
+                      ></div>
+                    </div>
                   </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div
-                      className="bg-indigo-600 h-full rounded-full transition-all duration-300"
-                      style={{ width: `${Proporcion}%` }}
-                    ></div>
-                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400 py-6 text-center">Sin insumos de alimentación registrados en este sitio.</p>
+          )}
+        </div>
                 </div>
               );
             })}
